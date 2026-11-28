@@ -47,20 +47,24 @@
                the Language list and once more when the language changes (not when it goes
                back); Clear says the hotkey is cleared. In New Profile, Tab
                reaches the Format list, NVDA reads its name and value, and Down changes it. In
-               Edit Profile, Opus is chosen and saved: the profile in settings.json has it.
+               Edit Profile, Opus is chosen and saved: the profile in settings.json has it and
+               keeps its relative folder Recordings.
                Last, a new profile is saved with Enter in its Name field; in the next New
                Profile NVDA says nothing about autofill and one Escape closes the dialog.
       keys     The window's keys without Alt and Alt+O (backlog TASK-43). Ctrl+N opens New Profile
                and no other window, and the Output Folder field there holds the full path of the
-               folder; F2 on the profile list opens Edit Profile, Delete the delete confirmation,
-               Ctrl+Comma the settings, each closed again with Escape. Alt+O and the Open
-               recordings folder button open the recordings folder in Explorer (the test closes
-               that Explorer window, and no other), but not while a dialog is open. Under the
-               Ukrainian layout Ctrl+N, Ctrl+Comma and Alt+O work the same. While recording,
-               Ctrl+N, Ctrl+Comma, F2 and Delete open nothing and Alt+O still opens the folder.
-               The tray menu opens (as a right click on the icon does) and NVDA reads its items
-               with their letters; O in the menu opens the folder. Last, one profile is deleted
-               and Delete on the list says that the last profile cannot be deleted.
+               folder, which Ctrl+A selects; F2 on the profile list opens Edit Profile, Delete the
+               delete confirmation, Ctrl+Comma the settings, each closed again with Escape. About
+               (F1) shows every key of the window, the keys in dialogs and how to copy a path.
+               Alt+O and the Open recordings folder button open the recordings folder in Explorer
+               (the test closes that Explorer window, and no other), and Alt+O creates the folder
+               when it is missing. In Settings and in About, Alt+O, Ctrl+N, Ctrl+Comma, F2 and
+               Delete open nothing. Under the Ukrainian layout Ctrl+N, Ctrl+Comma and Alt+O work
+               the same, and NVDA+T still reads the window title. While recording, Ctrl+N,
+               Ctrl+Comma, F2 and Delete open nothing and Alt+O still opens the folder. The tray
+               menu opens (as a right click on the icon does), NVDA reads each item with its own
+               letter, and O in the menu opens the folder. Last, one profile is deleted and Delete
+               on the list says that the last profile cannot be deleted.
       tray     Escape hides the window; starting the exe again shows it and NVDA announces it.
       settings Start with an unreadable settings.json: the app keeps a copy next to it
                (settings.unreadable.json), NVDA reads the message that the settings were reset
@@ -1609,6 +1613,8 @@ function Invoke-DialogsScenario {
         $settings = [IO.File]::ReadAllText($SettingsFile) | ConvertFrom-Json
         $saved = $settings.profiles | Where-Object { $_.id -eq 'smoke-system' }
         Add-Check 'the profile in settings.json has the format chosen in the dialog (OpusSpeech)' ($saved.outputFormat -eq 'OpusSpeech') "outputFormat is '$($saved.outputFormat)'"
+        # The dialog shows the full path of the folder (backlog TASK-43), but keeps the stored one.
+        Add-Check "the profile in settings.json keeps its relative folder 'Recordings'" ($saved.outputFolder -eq 'Recordings') "outputFolder is '$($saved.outputFolder)'"
         Add-Check 'settings.json, written as version 5 by the test, is version 6 now' ($settings.version -eq 6) "version is $($settings.version)"
     } -Expect $UI.FormatSpeech, $UI.Save, $UI.ProfileList
 
@@ -1659,12 +1665,25 @@ function Close-RecordingsExplorer {
 }
 
 # $Press opens the recordings folder: an Explorer window must show it. The test closes that
-# window and brings the app back to the foreground with focus where it was.
-function Test-OpensRecordingsFolder([scriptblock]$Press, [string]$FocusAfter) {
+# window and brings the app back to the foreground with focus where it was. With -Recreate the
+# test first removes the folder, when it is empty, and the app has to create it again.
+function Test-OpensRecordingsFolder([scriptblock]$Press, [string]$FocusAfter, [switch]$Recreate) {
     Close-RecordingsExplorer
+    $removed = $false
+    if ($Recreate) {
+        $empty = (Test-Path -LiteralPath $RecordingsDir) -and -not (Get-ChildItem -LiteralPath $RecordingsDir -Force | Select-Object -First 1)
+        if ($empty) {
+            Remove-Item -LiteralPath $RecordingsDir -Force
+            $removed = -not (Test-Path -LiteralPath $RecordingsDir)
+            $script:StepInfo.Add('the empty recordings folder was removed first')
+        } else {
+            $script:StepInfo.Add('the recordings folder holds files, so the test left it; that the app creates a missing folder is not checked')
+        }
+    }
     & $Press
     $null = Wait-Until "an Explorer window with $RecordingsDir" { @(Get-RecordingsExplorer).Count -gt 0 } 10
-    Add-Check 'the recordings folder exists' (Test-Path -LiteralPath $RecordingsDir)
+    $what = if ($removed) { 'the app created the recordings folder again' } else { 'the recordings folder exists' }
+    Add-Check $what (Test-Path -LiteralPath $RecordingsDir)
     Start-Sleep -Milliseconds 800  # let NVDA start on Explorer, as a user would hear it
     Close-RecordingsExplorer
     $null = Wait-Until 'the app back in the foreground' { [AcSmokeNative]::Activate((Get-AppHandle)) -and (Test-AppForeground) } 5
@@ -1678,6 +1697,39 @@ function Test-NoRecordingsFolder {
     Add-Check 'no Explorer window with the recordings folder opened' ($n -eq 0) "$n opened"
     Close-RecordingsExplorer
 }
+
+# The names of every element of the window that UI Automation shows: the text of a dialog too.
+function Get-AllNames {
+    $w = Get-AppWindow
+    if ($null -eq $w) { return @() }
+    return @($w.FindAll($Scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { [string]$_.Current.Name })
+}
+
+# What the keys section of About must show (messages/en.json): each key, and the texts that are
+# new with backlog TASK-43.
+$AboutKeys = @('Alt+S', 'Alt+P', 'Alt+R', 'Alt+T', 'Alt+I', 'Alt+O', 'Ctrl+N', 'F2', 'Delete', 'Ctrl+Comma', 'F1',
+    'Escape', 'Alt+F4', 'Enter')
+$AboutTexts = @(
+    'Open the recordings folder in Explorer'                                       # about_shortcut_open_folder
+    'New profile'                                                                  # about_shortcut_new_profile
+    'Edit the profile (on the profile list)'                                       # about_shortcut_edit_profile
+    'Delete the profile (on the profile list)'                                     # about_shortcut_delete_profile
+    'Exit AudioCaptor'                                                             # about_shortcut_exit
+    'Ctrl+N, F2, Delete and Ctrl+Comma do nothing while recording.'                # about_profile_keys_note
+    'Press the button with focus; in a text field of a profile, save the profile'  # about_shortcut_enter
+    'Close the dialog'                                                             # about_shortcut_escape
+    'Alt+O opens the recordings folder in Explorer. There Alt+D and then Ctrl+C copy the path of the folder, and Ctrl+Shift+C on a selected file copies the path of the file.'  # about_copy_path_text
+)
+
+# The items of the tray menu (Item::label in tray.rs, English) and the letter NVDA reads with each.
+$TrayItems = @(
+    @{ Name = 'Show / Hide Window'; Key = 'w' }
+    @{ Name = 'Start'; Key = 's' }
+    @{ Name = 'Stop'; Key = 't' }
+    @{ Name = 'Open Recordings Folder'; Key = 'o' }
+    @{ Name = 'About'; Key = 'a' }
+    @{ Name = 'Quit'; Key = 'q' }
+)
 
 # No dialog of the window is open, and the app window is still in the foreground (no other window
 # took it, such as a new browser window from Ctrl+N).
@@ -1726,6 +1778,15 @@ function Invoke-KeysScenario {
         $value = [string]$field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
         $script:StepInfo.Add("the field holds '$value'")
         Add-Check "the field holds the full path $RecordingsDir" ($value -eq $RecordingsDir) "it holds '$value'"
+        # Ctrl+C is not pressed: the test leaves your clipboard alone.
+        Send-Keys 'Ctrl+A'
+        try {
+            $text = $field.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern)
+            $selected = (@($text.GetSelection()) | ForEach-Object { $_.GetText(-1) }) -join ''
+            Add-Check 'Ctrl+A selects the whole path, ready for Ctrl+C' ($selected -eq $RecordingsDir) "selected: '$selected'"
+        } catch {
+            $script:StepInfo.Add("the field offers no text pattern to read the selection: $($_.Exception.Message)")
+        }
     } -Expect $UI.OutputFolder, 'Recordings'
 
     Invoke-Step "Escape closes New Profile: focus back on the '$($UI.ProfileList)' list" {
@@ -1760,8 +1821,8 @@ function Invoke-KeysScenario {
         $null = Wait-Until 'focus on the hotkey field' { (Get-Focus).Id -eq 'settings-hotkey-display' }
     } -Once $UI.Settings -Expect $UI.CurrentHotkey -ExpectAny $Role.Dialog
 
-    Invoke-Step 'Alt+O while Settings is open opens nothing; Ctrl+N and Ctrl+Comma there open nothing else' {
-        Send-Keys 'Alt+O', 'Ctrl+N', 'Ctrl+Comma'
+    Invoke-Step 'Alt+O while Settings is open opens nothing; Ctrl+N, Ctrl+Comma, F2 and Delete there open nothing else' {
+        Send-Keys 'Alt+O', 'Ctrl+N', 'Ctrl+Comma', 'F2', 'Delete'
         Test-NoRecordingsFolder
         Add-Check 'New Profile did not open' (-not (Find-ById 'profile-name'))
         Add-Check 'focus stays in Settings' ((Get-Focus).Id -eq 'settings-hotkey-display') "focus on $(Format-Focus (Get-Focus))"
@@ -1771,8 +1832,28 @@ function Invoke-KeysScenario {
         Close-Dialog 'settings-hotkey-display' $UI.ProfileList
     } -Expect $UI.ProfileList
 
-    Invoke-Step "Alt+O on the profile list opens the recordings folder in Explorer; focus back on the '$($UI.ProfileList)' list" {
-        Test-OpensRecordingsFolder { Send-Keys 'Alt+O' } $UI.ProfileList
+    Invoke-Step 'F1 opens About: its keys section names every key of the window, the keys in dialogs and how to copy a path' {
+        Send-Keys 'F1'
+        $null = Wait-Until "focus on About's Close button" { (Get-Focus).Id -eq 'about-dialog-close' }
+        $names = Get-AllNames
+        $missing = @(@($AboutKeys + $AboutTexts) | Where-Object { $names -notcontains $_ } | ForEach-Object { "'$_'" })
+        Add-Check 'About shows every key and the new texts about them' ($missing.Count -eq 0) "missing: $($missing -join ', ')"
+    } -Once $UI.About
+
+    Invoke-Step "In About, Ctrl+N, Ctrl+Comma, Alt+O, F2 and Delete open nothing; focus stays on About's Close button" {
+        Send-Keys 'Ctrl+N', 'Ctrl+Comma', 'Alt+O', 'F2', 'Delete'
+        Test-NoRecordingsFolder
+        Add-Check 'New Profile did not open' (-not (Find-ById 'profile-name'))
+        Add-Check 'Settings did not open' (-not (Find-ById 'settings-hotkey-display'))
+        Add-Check "focus stays on About's Close button" ((Get-Focus).Id -eq 'about-dialog-close') "focus on $(Format-Focus (Get-Focus))"
+    }
+
+    Invoke-Step "Escape closes About: focus back on the '$($UI.ProfileList)' list" {
+        Close-Dialog 'about-dialog-close' $UI.ProfileList
+    } -Expect $UI.ProfileList
+
+    Invoke-Step "Alt+O on the profile list creates the missing recordings folder and opens it in Explorer; focus back on the '$($UI.ProfileList)' list" {
+        Test-OpensRecordingsFolder { Send-Keys 'Alt+O' } $UI.ProfileList -Recreate
     }
 
     Invoke-Step "Shift+Tab to the '$($UI.OpenFolder)' button: NVDA names it with its key" {
@@ -1819,20 +1900,26 @@ function Invoke-KeysScenario {
     try {
         Invoke-Step 'Keyboard layout of the window: English, for the letters of the tray menu' { Switch-KeyboardLayout 'en' }
 
-        Invoke-Step 'The tray menu opens; Down moves to its first item: NVDA reads it with its letter W' {
+        # NVDA reads a menu item as "name, [state, ]letter, position". Windows may skip Stop, which
+        # is disabled while idle; then its letter is reported as not heard, without a failure.
+        Invoke-Step 'The tray menu opens; Down goes through its items: NVDA reads each one with its own letter' {
             Open-TrayMenu
             $from = Get-LogLength
-            Send-Keys 'Down'
-            $null = Wait-Until 'NVDA to read the item' { (Get-SaidSince $from) -match 'Show / Hide Window' } 5
-            Start-Sleep -Milliseconds 500
+            for ($k = 0; $k -lt 7; $k++) {
+                $before = (Get-SaidSince $from).Length
+                Send-Keys 'Down'
+                try { $null = Wait-Until 'NVDA to read the next item' { (Get-SaidSince $from).Length -gt $before } 3 } catch { }
+                Start-Sleep -Milliseconds 300
+            }
             $said = Get-SaidSince $from
-            Add-Check 'NVDA reads the letter W with the item' ($said -cmatch 'Show / Hide Window\W+(W|w)\b') "NVDA said: $said"
-            $handle = Get-TrayMenu
-            if ($handle) {
-                $menu = $AE::FromHandle($handle)
-                $items = $menu.FindAll($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem))
-                $list = @($items | ForEach-Object { "'$($_.Current.Name)' [$($_.Current.AccessKey)]" })
-                $script:StepInfo.Add("menu items and access keys: $($list -join ', ')")
+            foreach ($item in $TrayItems) {
+                $name = [regex]::Escape($item.Name)
+                if ($item.Name -eq 'Stop' -and $said -notmatch "(^|\| )$name,") {
+                    $script:StepInfo.Add("'Stop' was not read: Windows skips the disabled item; its letter is checked by the unit test only")
+                    continue
+                }
+                $heard = $said -match "(^|\| )$name,[^|]*\b$($item.Key),"
+                Add-Check "NVDA reads '$($item.Name)' with its letter $($item.Key.ToUpperInvariant())" $heard "NVDA said: $said"
             }
         } -Expect 'Show / Hide Window'
 

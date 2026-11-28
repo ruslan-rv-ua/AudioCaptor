@@ -133,7 +133,7 @@ AudioCaptor 0.1.2 and older do not know the format of a profile. If you go back 
 | `Escape` | Minimize to tray |
 | `Alt+F4` | Exit (while recording or converting, AudioCaptor asks first) |
 
-`Ctrl+N`, `F2`, `Delete` and `Ctrl+,` do nothing while recording, and none of the window's keys does anything while a dialog is open. In dialogs:
+`Ctrl+N`, `F2`, `Delete` and `Ctrl+,` do nothing while recording; they and `Alt+O` also do nothing while a dialog is open. In dialogs:
 
 | Shortcut | Action |
 |----------|--------|

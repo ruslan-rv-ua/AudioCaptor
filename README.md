@@ -144,8 +144,6 @@ The tray menu has an underlined letter for every item: open the menu and press t
 
 To copy the path of a recording, press `Alt+O`: Explorer opens the recordings folder. There `Alt+D` and then `Ctrl+C` copy the path of the folder, and `Ctrl+Shift+C` on a selected file copies the path of the file. The **Output Folder** field of a profile also shows the full path of the folder: reach it with `Tab` and copy it with `Ctrl+A`, `Ctrl+C`.
 
-To show a hidden AudioCaptor window with a key from any program, give its shortcut a key: right-click the AudioCaptor shortcut on the desktop or in the Start menu (or press the Applications key on it), choose **Properties**, put the cursor in the **Shortcut key** field and press the key, for example `Ctrl+Alt+A`, then **OK**. Pressing it starts AudioCaptor, or brings the running one to the front, also from the tray. Windows offers this field for shortcuts on the desktop and in the Start menu only.
-
 The global hotkey works even when AudioCaptor is not focused. You can change it in Settings: press Capture, then the key. Capture takes the key itself, not the character it types, so it works the same under any keyboard layout: Ctrl with the Й/Q key is set as Ctrl+Q under the Ukrainian layout too.
 
 ## System Requirements

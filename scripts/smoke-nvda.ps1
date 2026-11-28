@@ -344,8 +344,9 @@ public static class AcSmokeNative {
     delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, IntPtr lParam);
 
-    // The top-level window of this process with this window class, shown or hidden.
-    public static IntPtr FindProcessWindowByClass(uint processId, string className) {
+    // The top-level window of this process with this window class, shown or hidden (or only a
+    // shown one when visibleOnly).
+    public static IntPtr FindProcessWindowByClass(uint processId, string className, bool visibleOnly) {
         IntPtr found = IntPtr.Zero;
         EnumWindows(delegate(IntPtr h, IntPtr l) {
             uint pid;
@@ -354,6 +355,7 @@ public static class AcSmokeNative {
             StringBuilder text = new StringBuilder(256);
             GetClassName(h, text, 256);
             if (text.ToString() != className) return true;
+            if (visibleOnly && !IsWindowVisible(h)) return true;
             found = h;
             return false;
         }, IntPtr.Zero);
@@ -1691,11 +1693,17 @@ function Test-NoDialog([string]$What) {
 # notification message 6002 (WM_USER_TRAYICON) with WM_RBUTTONUP. The app is in the foreground,
 # so it may bring that window to the front and open the menu at the mouse pointer.
 function Open-TrayMenu {
-    $tray = [AcSmokeNative]::FindProcessWindowByClass([uint32]$script:AppProc.Id, 'tray_icon_app')
+    $tray = [AcSmokeNative]::FindProcessWindowByClass([uint32]$script:AppProc.Id, 'tray_icon_app', $false)
     if ($tray -eq [IntPtr]::Zero) { throw 'the test copy has no tray icon window (tray_icon_app)' }
     $null = [AcSmokeNative]::PostMessage($tray, 6002, [IntPtr]::Zero, [IntPtr]0x0205)
-    $menu = [System.Windows.Automation.PropertyCondition]::new($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Menu)
-    $null = Wait-Until 'the tray menu to open' { $AE::RootElement.FindFirst($Scope::Children, $menu) } 5
+    $null = Wait-Until 'the tray menu to open' { Get-TrayMenu } 5
+}
+
+# The open popup menu of the test copy (window class #32768), or zero.
+function Get-TrayMenu {
+    $h = [AcSmokeNative]::FindProcessWindowByClass([uint32]$script:AppProc.Id, '#32768', $true)
+    if ($h -eq [IntPtr]::Zero) { return $null }
+    return $h
 }
 
 function Invoke-KeysScenario {
@@ -1801,16 +1809,11 @@ function Invoke-KeysScenario {
         Restore-KeyboardLayout
     }
 
-    # The test cannot tell whether NVDA acts on keys that a program presses; what it said goes to
-    # the report without a check.
-    Invoke-Step 'NVDA+T (Insert+T), the NVDA key for the window title: what NVDA says is reported' {
-        $from = Get-LogLength
+    # NVDA's own keys still reach NVDA: NVDA+T reads the window title.
+    Invoke-Step 'NVDA+T (Insert+T) reads the window title: NVDA says AudioCaptor, focus stays on the list' {
         Send-Keys 'Insert+T'
-        Start-Sleep -Milliseconds 1500
-        $said = Get-SaidSince $from
-        $script:StepInfo.Add("NVDA said: $(if ($said) { $said } else { 'nothing' })")
         Confirm-Focus $UI.ProfileList
-    }
+    } -Expect $AppTitle
 
     # The tray menu: NVDA reads each item with its access key, and the letter runs the item.
     try {
@@ -1824,8 +1827,9 @@ function Invoke-KeysScenario {
             Start-Sleep -Milliseconds 500
             $said = Get-SaidSince $from
             Add-Check 'NVDA reads the letter W with the item' ($said -cmatch 'Show / Hide Window\W+(W|w)\b') "NVDA said: $said"
-            $menu = $AE::RootElement.FindFirst($Scope::Children, [System.Windows.Automation.PropertyCondition]::new($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Menu))
-            if ($menu) {
+            $handle = Get-TrayMenu
+            if ($handle) {
+                $menu = $AE::FromHandle($handle)
                 $items = $menu.FindAll($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem))
                 $list = @($items | ForEach-Object { "'$($_.Current.Name)' [$($_.Current.AccessKey)]" })
                 $script:StepInfo.Add("menu items and access keys: $($list -join ', ')")
@@ -1837,8 +1841,7 @@ function Invoke-KeysScenario {
         }
     } finally {
         # A menu that is still open goes away with Escape.
-        $menuCond = [System.Windows.Automation.PropertyCondition]::new($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Menu)
-        if ($AE::RootElement.FindFirst($Scope::Children, $menuCond)) { Send-Keys 'Esc' }
+        if ($script:AppProc -and (Get-TrayMenu)) { Send-Keys 'Esc' }
         Restore-KeyboardLayout
     }
 

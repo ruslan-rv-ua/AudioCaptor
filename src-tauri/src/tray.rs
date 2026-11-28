@@ -32,6 +32,46 @@ pub fn show_main_window(app: &AppHandle) {
     }
 }
 
+/// The tray menu's items. `&` comes before the item's access key: Windows
+/// underlines that letter, pressing it in the open menu runs the item, and
+/// NVDA reads it with the item. Each letter is used once in the menu, the
+/// three labels of the recording item included. In English the letters are
+/// those of the window's keys (Alt+S, Alt+P, Alt+R, Alt+T, Alt+O).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Item {
+    ShowHide,
+    Start,
+    Pause,
+    Resume,
+    Stop,
+    OpenFolder,
+    About,
+    Quit,
+}
+
+impl Item {
+    fn label(self, uk: bool) -> &'static str {
+        match (self, uk) {
+            (Item::ShowHide, false) => "Show / Hide &Window",
+            (Item::ShowHide, true) => "По&казати / Сховати вікно",
+            (Item::Start, false) => "&Start",
+            (Item::Start, true) => "&Старт",
+            (Item::Pause, false) => "&Pause",
+            (Item::Pause, true) => "&Пауза",
+            (Item::Resume, false) => "&Resume",
+            (Item::Resume, true) => "Про&довжити",
+            (Item::Stop, false) => "S&top",
+            (Item::Stop, true) => "&Зупинити",
+            (Item::OpenFolder, false) => "&Open Recordings Folder",
+            (Item::OpenFolder, true) => "&Відкрити папку записів",
+            (Item::About, false) => "&About",
+            (Item::About, true) => "Про про&граму",
+            (Item::Quit, false) => "&Quit",
+            (Item::Quit, true) => "Ви&йти",
+        }
+    }
+}
+
 pub fn setup_tray(app: &AppHandle, language: &str) -> tauri::Result<()> {
     let uk = language == "uk";
 
@@ -39,11 +79,7 @@ pub fn setup_tray(app: &AppHandle, language: &str) -> tauri::Result<()> {
     let show_hide = MenuItem::with_id(
         app,
         "show-hide",
-        if uk {
-            "Показати / Сховати вікно"
-        } else {
-            "Show / Hide Window"
-        },
+        Item::ShowHide.label(uk),
         true,
         None::<&str>,
     )?;
@@ -52,14 +88,14 @@ pub fn setup_tray(app: &AppHandle, language: &str) -> tauri::Result<()> {
     let toggle_item = MenuItem::with_id(
         app,
         "toggle-recording",
-        if uk { "Старт" } else { "Start" },
+        Item::Start.label(uk),
         true,
         None::<&str>,
     )?;
     let stop_item = MenuItem::with_id(
         app,
         "stop-recording",
-        if uk { "Зупинити" } else { "Stop" },
+        Item::Stop.label(uk),
         false, // disabled when Idle
         None::<&str>,
     )?;
@@ -68,22 +104,12 @@ pub fn setup_tray(app: &AppHandle, language: &str) -> tauri::Result<()> {
     let open_folder = MenuItem::with_id(
         app,
         "open-recordings",
-        if uk {
-            "Відкрити папку записів"
-        } else {
-            "Open Recordings Folder"
-        },
+        Item::OpenFolder.label(uk),
         true,
         None::<&str>,
     )?;
-    let about_label = if uk {
-        "Про програму"
-    } else {
-        "About"
-    };
-    let about_item = MenuItem::with_id(app, "about", about_label, true, None::<&str>)?;
-    let quit_label = if uk { "Вийти" } else { "Quit" };
-    let quit_item = MenuItem::with_id(app, "quit", quit_label, true, None::<&str>)?;
+    let about_item = MenuItem::with_id(app, "about", Item::About.label(uk), true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", Item::Quit.label(uk), true, None::<&str>)?;
 
     // --- Separators ---
     let sep1 = PredefinedMenuItem::separator(app)?;
@@ -176,22 +202,8 @@ fn handle_menu_event(app: &AppHandle, id: &str) {
             }
         }
         "open-recordings" => {
-            let settings = crate::settings::read_settings();
-            let profile = settings
-                .profiles
-                .iter()
-                .find(|p| p.id == settings.active_profile_id)
-                .cloned()
-                .unwrap_or_default();
-            match crate::portable::data_dir() {
-                Ok(base) => {
-                    let dir = base.join(&profile.output_folder);
-                    let _ = std::fs::create_dir_all(&dir);
-                    if let Err(e) = std::process::Command::new("explorer.exe").arg(&dir).spawn() {
-                        log::error!("Failed to open recordings folder in Explorer: {e}");
-                    }
-                }
-                Err(e) => log::error!("open-recordings: failed to resolve exe dir: {e}"),
+            if let Err(e) = crate::open_recordings_folder() {
+                log::error!("Failed to open the recordings folder from the tray: {e}");
             }
         }
         "about" => {
@@ -240,25 +252,71 @@ pub fn update_tray_recording_state(
     let uk = shared.lock().map(|s| s.language == "uk").unwrap_or(false);
     match rec_state {
         RecordingState::Idle => {
-            let _ = refs
-                .toggle_item
-                .set_text(if uk { "Старт" } else { "Start" });
+            let _ = refs.toggle_item.set_text(Item::Start.label(uk));
             let _ = refs.toggle_item.set_enabled(true);
             let _ = refs.stop_item.set_enabled(false);
         }
         RecordingState::Recording => {
-            let _ = refs
-                .toggle_item
-                .set_text(if uk { "Пауза" } else { "Pause" });
+            let _ = refs.toggle_item.set_text(Item::Pause.label(uk));
             let _ = refs.toggle_item.set_enabled(true);
             let _ = refs.stop_item.set_enabled(true);
         }
         RecordingState::Paused => {
-            let _ = refs
-                .toggle_item
-                .set_text(if uk { "Продовжити" } else { "Resume" });
+            let _ = refs.toggle_item.set_text(Item::Resume.label(uk));
             let _ = refs.toggle_item.set_enabled(true);
             let _ = refs.stop_item.set_enabled(true);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Item;
+
+    const ALL: [Item; 8] = [
+        Item::ShowHide,
+        Item::Start,
+        Item::Pause,
+        Item::Resume,
+        Item::Stop,
+        Item::OpenFolder,
+        Item::About,
+        Item::Quit,
+    ];
+
+    /// The letter after the one `&` of a label, in lower case.
+    fn access_key(label: &str) -> char {
+        let mut parts = label.split('&');
+        let _before = parts.next();
+        let after = parts.next().expect("the label has an access key");
+        assert!(parts.next().is_none(), "one access key in {label:?}");
+        after
+            .chars()
+            .next()
+            .expect("a letter after &")
+            .to_lowercase()
+            .next()
+            .unwrap()
+    }
+
+    #[test]
+    fn every_item_has_its_own_access_key_in_both_languages() {
+        for uk in [false, true] {
+            let mut keys: Vec<char> = ALL.iter().map(|i| access_key(i.label(uk))).collect();
+            assert!(keys.iter().all(|k| k.is_alphabetic()), "{keys:?}");
+            keys.sort_unstable();
+            let count = keys.len();
+            keys.dedup();
+            assert_eq!(keys.len(), count, "a letter is used twice (uk: {uk})");
+        }
+    }
+
+    #[test]
+    fn english_access_keys_match_the_window_keys() {
+        assert_eq!(access_key(Item::Start.label(false)), 's');
+        assert_eq!(access_key(Item::Pause.label(false)), 'p');
+        assert_eq!(access_key(Item::Resume.label(false)), 'r');
+        assert_eq!(access_key(Item::Stop.label(false)), 't');
+        assert_eq!(access_key(Item::OpenFolder.label(false)), 'o');
     }
 }

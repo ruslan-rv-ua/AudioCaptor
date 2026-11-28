@@ -76,6 +76,7 @@
   );
 
   let isRecording = $derived(recording.state !== "Idle");
+  let anyDialogOpen = $derived(settingsOpen || dialogOpen || confirmExitOpen || deleteConfirmOpen || aboutOpen);
 
   // The line under the timer while recordings are converted. Sighted users see
   // it; a screen reader gets the same from the announcements and Alt+I.
@@ -301,14 +302,73 @@
     target.focus();
   }
 
+  function openSettings() {
+    rememberFocus("settings");
+    settingsOpen = true;
+  }
+
+  // The button, Alt+O and the tray menu open the same folder (backlog TASK-43).
+  async function openRecordingsFolder() {
+    try {
+      await api.openRecordingsFolder();
+    } catch (err) {
+      showError(m.error_open_folder({ error: String(err) }));
+    }
+  }
+
+  // Delete on the profile list: with one profile left the Delete button is
+  // disabled, and the key says why nothing happens.
+  function deleteActiveProfile() {
+    if (profileStore.list.length > 1) void handleProfileDelete(profileStore.activeId);
+    else announce(m.live_last_profile_kept());
+  }
+
+  // Keys of the window without Alt (backlog TASK-43). They take the physical
+  // key (`code`), so they work under any keyboard layout. Ctrl+N, F2, Delete
+  // and Ctrl+Comma open a dialog only while no dialog is open and nothing is
+  // recorded: the profile controls are disabled then. F2 and Delete act on the
+  // profile list only, and anywhere else keep what they do there.
+  function handleWindowKey(e: KeyboardEvent): boolean {
+    if (e.altKey || e.metaKey || e.shiftKey) return false;
+    const idle = !isRecording && !anyDialogOpen;
+    if (e.ctrlKey) {
+      if (e.code !== "KeyN" && e.code !== "Comma") return false;
+      // Always taken, so that WebView2 never acts on them.
+      e.preventDefault();
+      if (!idle) return true;
+      if (e.code === "KeyN") handleProfileCreate();
+      else openSettings();
+      return true;
+    }
+    if (e.key !== "F2" && e.key !== "Delete") return false;
+    const onList = (e.target as Element | null)?.id === "profile-select";
+    if (!onList || !idle) return false;
+    e.preventDefault();
+    if (e.key === "F2") {
+      const active = profileStore.active;
+      if (active) handleProfileEdit(active);
+    } else {
+      deleteActiveProfile();
+    }
+    return true;
+  }
+
   function handleMnemonic(e: KeyboardEvent) {
     if (e.key === "F1") { e.preventDefault(); openAbout(); return; }
-    if (e.key === "Escape" && !settingsOpen && !dialogOpen && !confirmExitOpen && !deleteConfirmOpen && !aboutOpen) {
+    if (e.key === "Escape" && !anyDialogOpen) {
       e.preventDefault();
       void appWindow.hide();
       return;
     }
+    if (handleWindowKey(e)) return;
     if (!e.altKey) return;
+
+    // Alt+O, by the physical key like the keys above; not with AltGr (Ctrl+Alt).
+    if (e.code === "KeyO" && !e.ctrlKey && !e.shiftKey && !e.metaKey) {
+      e.preventDefault();
+      if (!anyDialogOpen) void openRecordingsFolder();
+      return;
+    }
 
     const key = e.key.toLowerCase();
     switch (key) {
@@ -498,7 +558,7 @@
       unlistenFocus = await appWindow.onFocusChanged(({ payload: focused }) => {
         if (!focused
             && appSettings.minimizeToTrayOnFocusLoss
-            && !settingsOpen && !dialogOpen && !confirmExitOpen && !deleteConfirmOpen && !aboutOpen) {
+            && !anyDialogOpen) {
           void appWindow.hide();
         }
       });
@@ -547,6 +607,12 @@
       >⊟</button>
       <button
         type="button"
+        class="btn-folder"
+        aria-label={m.open_folder_btn_aria()}
+        onclick={openRecordingsFolder}
+      >🗁</button>
+      <button
+        type="button"
         class="btn-about"
         aria-label={m.about_btn_aria()}
         onclick={openAbout}
@@ -555,7 +621,7 @@
         type="button"
         class="btn-settings"
         aria-label={m.settings_btn_aria()}
-        onclick={() => { rememberFocus("settings"); settingsOpen = true; }}
+        onclick={openSettings}
       >⚙</button>
     </div>
   </div>
@@ -703,6 +769,7 @@
   }
 
   .btn-tray,
+  .btn-folder,
   .btn-about,
   .btn-settings {
     width: 36px;
@@ -721,6 +788,7 @@
   }
 
   .btn-tray:hover,
+  .btn-folder:hover,
   .btn-about:hover,
   .btn-settings:hover {
     background: var(--surface-hover);

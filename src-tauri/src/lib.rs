@@ -109,7 +109,7 @@ fn start_recording_inner(
 
     let timestamp = local_timestamp();
     let base_dir = portable::data_dir().map_err(|e| e.to_string())?;
-    let output_dir = base_dir.join(&profile.output_folder);
+    let output_dir = full_folder_path(&base_dir, &profile.output_folder);
     std::fs::create_dir_all(&output_dir).map_err(|e| e.to_string())?;
 
     // Play notification sound BEFORE starting capture so it isn't recorded.
@@ -654,6 +654,48 @@ fn cmd_get_active_profile() -> Result<profiles::RecordingProfile, String> {
         .ok_or_else(|| "Active profile not found".into())
 }
 
+/// Opens the active profile's recordings folder in Explorer, creating it
+/// first if it is not there yet. The tray menu and the window (its button and
+/// Alt+O) both open it this way.
+pub fn open_recordings_folder() -> Result<(), String> {
+    let settings = settings::read_settings();
+    let profile = settings
+        .profiles
+        .iter()
+        .find(|p| p.id == settings.active_profile_id)
+        .cloned()
+        .unwrap_or_default();
+    let base = portable::data_dir().map_err(|e| e.to_string())?;
+    let dir = base.join(&profile.output_folder);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::process::Command::new("explorer.exe")
+        .arg(&dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn cmd_open_recordings_folder() -> Result<(), String> {
+    open_recordings_folder()
+        .inspect_err(|e| log::error!("Failed to open the recordings folder: {e}"))
+}
+
+/// The full path of a profile's recordings folder, as recording resolves it:
+/// a relative folder (the default `Recordings`) lies in the data folder, and
+/// an absolute one stays as it is. The profile keeps the folder unchanged.
+fn full_folder_path(base: &std::path::Path, folder: &std::path::Path) -> std::path::PathBuf {
+    base.join(folder)
+}
+
+#[tauri::command]
+fn cmd_full_folder_path(folder: String) -> Result<String, String> {
+    let base = portable::data_dir().map_err(|e| e.to_string())?;
+    Ok(full_folder_path(&base, std::path::Path::new(&folder))
+        .display()
+        .to_string())
+}
+
 #[tauri::command]
 fn get_recordings_dir() -> String {
     portable::data_dir()
@@ -839,6 +881,8 @@ pub fn run() {
             cmd_select_profile,
             cmd_get_active_profile,
             get_recordings_dir,
+            cmd_open_recordings_folder,
+            cmd_full_folder_path,
             quit_app,
             conversions_left_over,
             start_conversions,
@@ -861,6 +905,24 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_folder_path_resolves_a_relative_folder_in_the_data_folder() {
+        let base = std::path::Path::new(r"D:\Apps\AudioCaptor\AudioCaptor-data");
+        assert_eq!(
+            full_folder_path(base, std::path::Path::new("Recordings")),
+            std::path::PathBuf::from(r"D:\Apps\AudioCaptor\AudioCaptor-data\Recordings")
+        );
+    }
+
+    #[test]
+    fn full_folder_path_keeps_an_absolute_folder() {
+        let base = std::path::Path::new(r"D:\Apps\AudioCaptor\AudioCaptor-data");
+        assert_eq!(
+            full_folder_path(base, std::path::Path::new(r"E:\Записи\Лекції")),
+            std::path::PathBuf::from(r"E:\Записи\Лекції")
+        );
+    }
 
     #[test]
     fn timestamp_keeps_the_file_name_format() {

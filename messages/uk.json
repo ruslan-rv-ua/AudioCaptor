@@ -139,5 +139,22 @@
   "about_step_select_devices": "Оберіть аудіопристрої (мікрофон та/або системний звук)",
   "about_step_configure_profile": "Налаштуйте профіль запису (режим виводу, папка, формат)",
   "about_step_press_start": "Натисніть Старт або скористайтесь глобальною клавішею",
-  "about_step_files_saved": "Записи зберігаються у папку профілю"
+  "about_step_files_saved": "Записи зберігаються у папку профілю",
+  "open_folder_btn_aria": "Відкрити папку записів (Alt+O)",
+  "error_open_folder": "Не вдалося відкрити папку записів: {error}",
+  "live_last_profile_kept": "Останній профіль видалити не можна",
+  "about_shortcut_about": "Про AudioCaptor",
+  "about_shortcut_exit": "Вийти з AudioCaptor",
+  "about_shortcut_open_folder": "Відкрити папку записів у Провіднику",
+  "about_shortcut_new_profile": "Новий профіль",
+  "about_shortcut_edit_profile": "Змінити профіль (на списку профілів)",
+  "about_shortcut_delete_profile": "Видалити профіль (на списку профілів)",
+  "about_shortcut_settings": "Налаштування",
+  "about_key_ctrl_comma": "Ctrl+кома",
+  "about_profile_keys_note": "Під час запису Ctrl+N, F2, Delete і Ctrl+кома нічого не роблять.",
+  "about_dialog_shortcuts": "У діалогах",
+  "about_shortcut_enter": "Натиснути кнопку з фокусом; у текстовому полі профілю — зберегти профіль",
+  "about_shortcut_escape": "Закрити діалог",
+  "about_copy_path": "Скопіювати шлях",
+  "about_copy_path_text": "Alt+O відкриває папку записів у Провіднику. Там Alt+D, а потім Ctrl+C копіюють шлях до папки, а Ctrl+Shift+C на виділеному файлі копіює шлях до файлу."
 }

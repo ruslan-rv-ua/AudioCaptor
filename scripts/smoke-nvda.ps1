@@ -50,6 +50,17 @@
                Edit Profile, Opus is chosen and saved: the profile in settings.json has it.
                Last, a new profile is saved with Enter in its Name field; in the next New
                Profile NVDA says nothing about autofill and one Escape closes the dialog.
+      keys     The window's keys without Alt and Alt+O (backlog TASK-43). Ctrl+N opens New Profile
+               and no other window, and the Output Folder field there holds the full path of the
+               folder; F2 on the profile list opens Edit Profile, Delete the delete confirmation,
+               Ctrl+Comma the settings, each closed again with Escape. Alt+O and the Open
+               recordings folder button open the recordings folder in Explorer (the test closes
+               that Explorer window, and no other), but not while a dialog is open. Under the
+               Ukrainian layout Ctrl+N, Ctrl+Comma and Alt+O work the same. While recording,
+               Ctrl+N, Ctrl+Comma, F2 and Delete open nothing and Alt+O still opens the folder.
+               The tray menu opens (as a right click on the icon does) and NVDA reads its items
+               with their letters; O in the menu opens the folder. Last, one profile is deleted
+               and Delete on the list says that the last profile cannot be deleted.
       tray     Escape hides the window; starting the exe again shows it and NVDA announces it.
       settings Start with an unreadable settings.json: the app keeps a copy next to it
                (settings.unreadable.json), NVDA reads the message that the settings were reset
@@ -110,7 +121,7 @@
     in its chat before it starts the test; the script itself asks nothing.
 
 .PARAMETER Scenario
-    One or more of launch, record, nodevice, dialogs, tray, settings, convert, mp3, flac. All of them when omitted.
+    One or more of launch, record, nodevice, dialogs, keys, tray, settings, convert, mp3, flac. All of them when omitted.
 
 .PARAMETER ConvertMB
     The size of the large WAV file of the convert scenario, in megabytes. Default: 900, which a
@@ -155,7 +166,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # --- Arguments ---------------------------------------------------------------------------------
-$AllScenarios = @('launch', 'record', 'nodevice', 'dialogs', 'tray', 'settings', 'convert', 'mp3', 'flac')
+$AllScenarios = @('launch', 'record', 'nodevice', 'dialogs', 'keys', 'tray', 'settings', 'convert', 'mp3', 'flac')
 $Selected = @($Scenario | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() })
 if ($Selected.Count -eq 0 -or $Selected -contains 'all') { $Selected = $AllScenarios }
 $unknown = @($Selected | Where-Object { $AllScenarios -notcontains $_ })
@@ -195,6 +206,9 @@ $UserAppDir = Join-Path $env:LOCALAPPDATA 'com.audiocaptor.app'
 $UI = @{
     ProfileList    = 'Recording profile'        # profile_section, the name of the profile list
     MinimizeToTray = 'Minimize to tray'         # btn_minimize_to_tray_aria
+    OpenFolder     = 'Open recordings folder (Alt+O)'  # open_folder_btn_aria
+    LastProfile    = 'The last profile cannot be deleted'  # live_last_profile_kept
+    OutputFolder   = 'Output Folder'            # field_output_folder
     About          = 'About AudioCaptor'        # about_btn_aria, about_title
     OpenSettings   = 'Open settings'            # settings_btn_aria
     CreateProfile  = 'Create new profile'       # create_profile_aria
@@ -272,7 +286,7 @@ $Profiles = @{ System = 'Smoke system audio'; Spare = 'Smoke spare' }
 
 # The controls of the main window in Tab order, as the test copy shows them: idle, two
 # profiles, a playback device selected, no microphone.
-$TabOrder = @($UI.MinimizeToTray, $UI.About, $UI.OpenSettings, $UI.ProfileList, $UI.CreateProfile,
+$TabOrder = @($UI.MinimizeToTray, $UI.OpenFolder, $UI.About, $UI.OpenSettings, $UI.ProfileList, $UI.CreateProfile,
     $UI.EditProfile, $UI.DeleteProfile, $UI.Microphone, $UI.LoopbackDevice, $UI.MicVolume,
     $UI.LoopbackVolume, $UI.Start)
 
@@ -326,8 +340,25 @@ public static class AcSmokeNative {
     [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hWnd);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, StringBuilder text, int max);
     delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, IntPtr lParam);
+
+    // The top-level window of this process with this window class, shown or hidden.
+    public static IntPtr FindProcessWindowByClass(uint processId, string className) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr h, IntPtr l) {
+            uint pid;
+            GetWindowThreadProcessId(h, out pid);
+            if (pid != processId) return true;
+            StringBuilder text = new StringBuilder(256);
+            GetClassName(h, text, 256);
+            if (text.ToString() != className) return true;
+            found = h;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
 
     // The top-level window of this process with this title and at least one child window (the
     // web content), shown or hidden. UI Automation does not list a hidden window.
@@ -539,9 +570,9 @@ if ($ArgError) {
 
 # --- Keyboard ----------------------------------------------------------------------------------
 $VK = @{ Ctrl = 0x11; Alt = 0x12; Shift = 0x10; Enter = 0x0D; Tab = 0x09; Esc = 0x1B; Space = 0x20
-         End = 0x23; Home = 0x24; Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28; F1 = 0x70; F3 = 0x72; F4 = 0x73
-         F5 = 0x74; F10 = 0x79; Apps = 0x5D; Pause = 0x13 }
-$ExtendedVK = @(0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x5D)
+         End = 0x23; Home = 0x24; Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28; F1 = 0x70; F2 = 0x71; F3 = 0x72; F4 = 0x73
+         F5 = 0x74; F10 = 0x79; Apps = 0x5D; Pause = 0x13; Delete = 0x2E; Insert = 0x2D; Comma = 0xBC }
+$ExtendedVK = @(0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x5D, 0x2E, 0x2D)
 
 # Each chord is keys joined with '+', such as 'Alt+S' or 'Shift+Tab'.
 function Send-Keys([string[]]$Chords) {
@@ -1342,7 +1373,7 @@ function Restore-KeyboardLayout {
     if ($null -eq $script:LayoutBefore) { return }
     $before = $script:LayoutBefore
     $script:LayoutBefore = $null
-    $what = "The dialogs scenario switched the keyboard layout of the window"
+    $what = "The $($script:CurrentScenario) scenario switched the keyboard layout of the window"
     try {
         [AcSmokeNative]::RequestLayout($before)
         $deadline = (Get-Date).AddSeconds(3)
@@ -1605,6 +1636,262 @@ function Invoke-DialogsScenario {
     Invoke-Step "One Escape in the empty Name field closes New Profile: focus back on the '$($UI.CreateProfile)' button" {
         Close-Dialog 'profile-name' $UI.CreateProfile
     } -Expect $UI.CreateProfile -Forbid $Autofill
+}
+
+# --- Keys of the window (backlog TASK-43) -------------------------------------------------------
+# The test copy's recordings folder: the active profile keeps the relative folder Recordings.
+$RecordingsDir = Join-Path $DataDir 'Recordings'
+
+# The Explorer windows that show the test copy's recordings folder. Only these are ever closed:
+# your own Explorer windows stay as they are.
+function Get-RecordingsExplorer {
+    $shell = New-Object -ComObject Shell.Application
+    return @($shell.Windows() | Where-Object {
+            try { $_.Document.Folder.Self.Path -eq $RecordingsDir } catch { $false }
+        })
+}
+
+function Close-RecordingsExplorer {
+    foreach ($w in @(Get-RecordingsExplorer)) { try { $w.Quit() } catch { } }
+    try { $null = Wait-Until 'the Explorer window to close' { @(Get-RecordingsExplorer).Count -eq 0 } 5 } catch { }
+}
+
+# $Press opens the recordings folder: an Explorer window must show it. The test closes that
+# window and brings the app back to the foreground with focus where it was.
+function Test-OpensRecordingsFolder([scriptblock]$Press, [string]$FocusAfter) {
+    Close-RecordingsExplorer
+    & $Press
+    $null = Wait-Until "an Explorer window with $RecordingsDir" { @(Get-RecordingsExplorer).Count -gt 0 } 10
+    Add-Check 'the recordings folder exists' (Test-Path -LiteralPath $RecordingsDir)
+    Start-Sleep -Milliseconds 800  # let NVDA start on Explorer, as a user would hear it
+    Close-RecordingsExplorer
+    $null = Wait-Until 'the app back in the foreground' { [AcSmokeNative]::Activate((Get-AppHandle)) -and (Test-AppForeground) } 5
+    Confirm-Focus $FocusAfter
+}
+
+# Nothing opens: no Explorer window with the recordings folder within 3 s.
+function Test-NoRecordingsFolder {
+    Start-Sleep -Seconds 3
+    $n = @(Get-RecordingsExplorer).Count
+    Add-Check 'no Explorer window with the recordings folder opened' ($n -eq 0) "$n opened"
+    Close-RecordingsExplorer
+}
+
+# No dialog of the window is open, and the app window is still in the foreground (no other window
+# took it, such as a new browser window from Ctrl+N).
+function Test-NoDialog([string]$What) {
+    Start-Sleep -Milliseconds 1200  # a dialog or a window would be there by now
+    foreach ($id in 'profile-name', 'settings-hotkey-display', 'confirm-delete-cancel', 'about-dialog-close') {
+        if (Find-ById $id) { $script:SoftFail = "$What opened a dialog (element '$id')"; return }
+    }
+    Add-Check 'the AudioCaptor window is still in the foreground' (Test-AppForeground)
+}
+
+# The tray menu, as a right click on the icon opens it: tray-icon's hidden window gets the
+# notification message 6002 (WM_USER_TRAYICON) with WM_RBUTTONUP. The app is in the foreground,
+# so it may bring that window to the front and open the menu at the mouse pointer.
+function Open-TrayMenu {
+    $tray = [AcSmokeNative]::FindProcessWindowByClass([uint32]$script:AppProc.Id, 'tray_icon_app')
+    if ($tray -eq [IntPtr]::Zero) { throw 'the test copy has no tray icon window (tray_icon_app)' }
+    $null = [AcSmokeNative]::PostMessage($tray, 6002, [IntPtr]::Zero, [IntPtr]0x0205)
+    $menu = [System.Windows.Automation.PropertyCondition]::new($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Menu)
+    $null = Wait-Until 'the tray menu to open' { $AE::RootElement.FindFirst($Scope::Children, $menu) } 5
+}
+
+function Invoke-KeysScenario {
+    Invoke-Step 'Start: the window opens with focus on the profile list' {
+        if (-not $script:PlaybackDeviceId) { throw 'Windows has no default playback device; this scenario records system audio and needs one' }
+        Start-App
+    }
+
+    Invoke-Step 'Ctrl+N opens New Profile, and no other window: focus on the Name field, NVDA reads the dialog once' {
+        Send-Keys 'Ctrl+N'
+        $null = Wait-Until 'focus on the Name field' { (Get-Focus).Id -eq 'profile-name' }
+        Start-Sleep -Milliseconds 800  # a new browser window would be there by now
+        Add-Check 'the AudioCaptor window is still in the foreground' (Test-AppForeground)
+    } -Once $UI.NewProfile -ExpectAny $Role.Dialog
+
+    # The field shows the full path; the profile keeps the relative folder (portable build).
+    Invoke-Step "Tab to the '$($UI.OutputFolder)' field: NVDA reads it, it holds the full path of the folder" {
+        Move-InDialog { (Get-Focus).Id -eq 'profile-folder' } "the '$($UI.OutputFolder)' field"
+        $field = Find-ById 'profile-folder'
+        $value = [string]$field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+        $script:StepInfo.Add("the field holds '$value'")
+        Add-Check "the field holds the full path $RecordingsDir" ($value -eq $RecordingsDir) "it holds '$value'"
+    } -Expect $UI.OutputFolder, 'Recordings'
+
+    Invoke-Step "Escape closes New Profile: focus back on the '$($UI.ProfileList)' list" {
+        Close-Dialog 'profile-name' $UI.ProfileList
+    } -Expect $UI.ProfileList
+
+    Invoke-Step 'F2 on the profile list opens Edit Profile: focus on the Name field, NVDA reads the dialog once' {
+        Send-Keys 'F2'
+        $null = Wait-Until 'focus on the Name field' { (Get-Focus).Id -eq 'profile-name' }
+        $name = [string](Find-ById 'profile-name').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+        Add-Check "the dialog edits the active profile '$($Profiles.System)'" ($name -eq $Profiles.System) "Name holds '$name'"
+    } -Once $UI.EditTitle -ExpectAny $Role.Dialog
+
+    Invoke-Step "Escape closes Edit Profile: focus back on the '$($UI.ProfileList)' list" {
+        Close-Dialog 'profile-name' $UI.ProfileList
+    } -Expect $UI.ProfileList
+
+    Invoke-Step 'Delete on the profile list opens the delete confirmation: focus on Cancel, NVDA reads the dialog' {
+        Send-Keys 'Delete'
+        $null = Wait-Until 'focus on Cancel' { (Get-Focus).Id -eq 'confirm-delete-cancel' }
+    } -Once $UI.DeleteTitle -Expect $UI.Cancel, $Profiles.System -ExpectAny $Role.Dialog
+
+    Invoke-Step "Escape closes the confirmation: focus back on the '$($UI.ProfileList)' list, both profiles kept" {
+        Close-Dialog 'confirm-delete-cancel' $UI.ProfileList
+        Start-Sleep -Milliseconds 1200  # the app saves settings 0.5 s after a change
+        $names = @(([IO.File]::ReadAllText($SettingsFile) | ConvertFrom-Json).profiles | ForEach-Object { $_.name })
+        if ($names.Count -ne 2) { throw "a profile was deleted: settings.json now lists $($names -join ', ')" }
+    } -Expect $UI.ProfileList
+
+    Invoke-Step 'Ctrl+Comma opens Settings: focus on the hotkey field, NVDA reads the dialog once' {
+        Send-Keys 'Ctrl+Comma'
+        $null = Wait-Until 'focus on the hotkey field' { (Get-Focus).Id -eq 'settings-hotkey-display' }
+    } -Once $UI.Settings -Expect $UI.CurrentHotkey -ExpectAny $Role.Dialog
+
+    Invoke-Step 'Alt+O while Settings is open opens nothing; Ctrl+N and Ctrl+Comma there open nothing else' {
+        Send-Keys 'Alt+O', 'Ctrl+N', 'Ctrl+Comma'
+        Test-NoRecordingsFolder
+        Add-Check 'New Profile did not open' (-not (Find-ById 'profile-name'))
+        Add-Check 'focus stays in Settings' ((Get-Focus).Id -eq 'settings-hotkey-display') "focus on $(Format-Focus (Get-Focus))"
+    } -Forbid $UI.NewProfile
+
+    Invoke-Step "Escape closes Settings: focus back on the '$($UI.ProfileList)' list" {
+        Close-Dialog 'settings-hotkey-display' $UI.ProfileList
+    } -Expect $UI.ProfileList
+
+    Invoke-Step "Alt+O on the profile list opens the recordings folder in Explorer; focus back on the '$($UI.ProfileList)' list" {
+        Test-OpensRecordingsFolder { Send-Keys 'Alt+O' } $UI.ProfileList
+    }
+
+    Invoke-Step "Shift+Tab to the '$($UI.OpenFolder)' button: NVDA names it with its key" {
+        Move-Focus $UI.OpenFolder
+    } -Expect $UI.OpenFolder
+
+    Invoke-Step "Space on '$($UI.OpenFolder)' opens the recordings folder in Explorer; focus back on the button" {
+        Test-OpensRecordingsFolder { Send-Keys 'Space' } $UI.OpenFolder
+    }
+
+    Invoke-Step "Tab to the '$($UI.ProfileList)' list" { Move-Focus $UI.ProfileList } -Expect $UI.ProfileList
+
+    # The keys take the physical key: under the Ukrainian layout N, the comma and O type
+    # Cyrillic letters.
+    try {
+        Invoke-Step 'Keyboard layout of the window: Ukrainian' { Switch-KeyboardLayout 'uk' }
+
+        Invoke-Step 'Ctrl+N under the Ukrainian layout opens New Profile; Escape closes it' {
+            Send-Keys 'Ctrl+N'
+            $null = Wait-Until 'focus on the Name field' { (Get-Focus).Id -eq 'profile-name' }
+            Close-Dialog 'profile-name' $UI.ProfileList
+        } -Once $UI.NewProfile
+
+        Invoke-Step 'Ctrl+Comma under the Ukrainian layout opens Settings; Escape closes it' {
+            Send-Keys 'Ctrl+Comma'
+            $null = Wait-Until 'focus on the hotkey field' { (Get-Focus).Id -eq 'settings-hotkey-display' }
+            Close-Dialog 'settings-hotkey-display' $UI.ProfileList
+        } -Once $UI.Settings
+
+        Invoke-Step 'Alt+O under the Ukrainian layout opens the recordings folder' {
+            Test-OpensRecordingsFolder { Send-Keys 'Alt+O' } $UI.ProfileList
+        }
+    } finally {
+        Restore-KeyboardLayout
+    }
+
+    # The test cannot tell whether NVDA acts on keys that a program presses; what it said goes to
+    # the report without a check.
+    Invoke-Step 'NVDA+T (Insert+T), the NVDA key for the window title: what NVDA says is reported' {
+        $from = Get-LogLength
+        Send-Keys 'Insert+T'
+        Start-Sleep -Milliseconds 1500
+        $said = Get-SaidSince $from
+        $script:StepInfo.Add("NVDA said: $(if ($said) { $said } else { 'nothing' })")
+        Confirm-Focus $UI.ProfileList
+    }
+
+    # The tray menu: NVDA reads each item with its access key, and the letter runs the item.
+    try {
+        Invoke-Step 'Keyboard layout of the window: English, for the letters of the tray menu' { Switch-KeyboardLayout 'en' }
+
+        Invoke-Step 'The tray menu opens; Down moves to its first item: NVDA reads it with its letter W' {
+            Open-TrayMenu
+            $from = Get-LogLength
+            Send-Keys 'Down'
+            $null = Wait-Until 'NVDA to read the item' { (Get-SaidSince $from) -match 'Show / Hide Window' } 5
+            Start-Sleep -Milliseconds 500
+            $said = Get-SaidSince $from
+            Add-Check 'NVDA reads the letter W with the item' ($said -cmatch 'Show / Hide Window\W+(W|w)\b') "NVDA said: $said"
+            $menu = $AE::RootElement.FindFirst($Scope::Children, [System.Windows.Automation.PropertyCondition]::new($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Menu))
+            if ($menu) {
+                $items = $menu.FindAll($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem))
+                $list = @($items | ForEach-Object { "'$($_.Current.Name)' [$($_.Current.AccessKey)]" })
+                $script:StepInfo.Add("menu items and access keys: $($list -join ', ')")
+            }
+        } -Expect 'Show / Hide Window'
+
+        Invoke-Step 'O in the tray menu opens the recordings folder in Explorer' {
+            Test-OpensRecordingsFolder { Send-Keys 'O' } $UI.ProfileList
+        }
+    } finally {
+        # A menu that is still open goes away with Escape.
+        $menuCond = [System.Windows.Automation.PropertyCondition]::new($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Menu)
+        if ($AE::RootElement.FindFirst($Scope::Children, $menuCond)) { Send-Keys 'Esc' }
+        Restore-KeyboardLayout
+    }
+
+    # While recording the profile controls are disabled, so the keys of the profiles and the
+    # settings open nothing; Alt+O still opens the folder.
+    Invoke-Step "Alt+S starts recording: focus moves to '$($UI.Pause)'" {
+        Send-Keys 'Alt+S'
+        $null = Wait-Until "the '$($UI.Pause)' button" { Find-ByName $UI.Pause }
+        Confirm-Focus $UI.Pause
+    } -Once $UI.Started
+
+    Invoke-Step 'While recording Ctrl+N, Ctrl+Comma, F2 and Delete open nothing; focus stays on Pause' {
+        Send-Keys 'Ctrl+N', 'Ctrl+Comma', 'F2', 'Delete'
+        Test-NoDialog 'a key while recording'
+        Confirm-Focus $UI.Pause
+    } -Forbid $UI.NewProfile, $UI.Settings, $UI.EditTitle, $UI.DeleteTitle
+
+    Invoke-Step "Alt+O while recording opens the recordings folder; focus back on '$($UI.Pause)'" {
+        Test-OpensRecordingsFolder { Send-Keys 'Alt+O' } $UI.Pause
+    }
+
+    Invoke-Step "Alt+T stops the recording: focus moves to '$($UI.Start)'" {
+        Send-Keys 'Alt+T'
+        $null = Wait-Until "the '$($UI.Start)' button" { Find-ByName $UI.Start }
+        Confirm-Focus $UI.Start
+    } -Once $UI.Stopped
+
+    Invoke-Step "Tab to the '$($UI.ProfileList)' list" { Move-Focus $UI.ProfileList } -Expect $UI.ProfileList
+
+    # With one profile left, Delete says why nothing happens.
+    Invoke-Step "Delete on the list and the Delete button delete '$($Profiles.System)': focus back on the list" {
+        Send-Keys 'Delete'
+        $null = Wait-Until 'focus on Cancel' { (Get-Focus).Id -eq 'confirm-delete-cancel' }
+        Send-Keys 'Tab'
+        $null = Wait-Until 'focus on the Delete button' { (Get-Focus).Id -ne 'confirm-delete-cancel' } 3
+        Send-Keys 'Space'
+        $null = Wait-Until 'the confirmation to close' { -not (Find-ById 'confirm-delete-cancel') } 3
+        Confirm-Focus $UI.ProfileList
+        Start-Sleep -Milliseconds 1200  # the app saves settings 0.5 s after a change
+        $names = @(([IO.File]::ReadAllText($SettingsFile) | ConvertFrom-Json).profiles | ForEach-Object { $_.name })
+        Add-Check "settings.json lists only '$($Profiles.Spare)'" (($names -join '|') -eq $Profiles.Spare) "profiles: $($names -join ', ')"
+    } -Expect $UI.DeleteTitle, $Profiles.Spare
+
+    Invoke-Step "Delete on the list with one profile: NVDA says '$($UI.LastProfile)', no confirmation opens" {
+        Send-Keys 'Delete'
+        Test-NoDialog 'Delete with one profile'
+        Confirm-Focus $UI.ProfileList
+    } -Once $UI.LastProfile -Forbid $UI.DeleteTitle
+
+    Invoke-Step "Delete again: NVDA says '$($UI.LastProfile)' again" {
+        Send-Keys 'Delete'
+        Start-Sleep -Milliseconds 500
+    } -Once $UI.LastProfile -Forbid $UI.DeleteTitle
 }
 
 function Invoke-TrayScenario {
@@ -1993,6 +2280,7 @@ function Invoke-Scenario([string]$Name) {
             'record'  { Invoke-RecordScenario }
             'nodevice' { Invoke-NoDeviceScenario }
             'dialogs' { Invoke-DialogsScenario }
+            'keys'    { Invoke-KeysScenario }
             'tray'    { Invoke-TrayScenario }
             'settings' { Invoke-SettingsScenario }
             'convert' { Invoke-ConvertScenario }

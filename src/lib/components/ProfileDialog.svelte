@@ -2,7 +2,7 @@
   import type { RecordingProfile, OutputMode, OutputFormat } from "../types";
   import * as m from "../../paraglide/messages";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
-  import { getRecordingsDir } from "../utils/invoke";
+  import { fullFolderPath, getRecordingsDir } from "../utils/invoke";
   import { bringToFront } from "../utils/dialogLayer";
 
   interface Props {
@@ -28,6 +28,17 @@
   let error  = $state("");
   let editId = $state<string | null>(null);
   let folderInputEl = $state<HTMLInputElement | null>(null);
+  // The field shows the full path, so that it can be copied; the profile keeps
+  // `outputFolder` as it is, a relative folder relative (portable build).
+  let folderShown = $state("");
+
+  $effect(() => {
+    const folder = outputFolder;
+    folderShown = folder;
+    fullFolderPath(folder)
+      .then((full) => { if (outputFolder === folder) folderShown = full; })
+      .catch(() => { /* the stored folder stays shown */ });
+  });
 
   async function browseFolder() {
     let defaultPath: string | undefined;
@@ -185,7 +196,7 @@
             <input
               id="profile-folder"
               type="text"
-              bind:value={outputFolder}
+              value={folderShown}
               bind:this={folderInputEl}
               readonly
               aria-readonly="true"

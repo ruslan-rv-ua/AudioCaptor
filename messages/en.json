@@ -139,5 +139,22 @@
   "about_step_select_devices": "Select audio devices (microphone and/or system audio)",
   "about_step_configure_profile": "Configure a recording profile (output mode, folder, format)",
   "about_step_press_start": "Press Start or use the global hotkey",
-  "about_step_files_saved": "Recordings are saved to the profile output folder"
+  "about_step_files_saved": "Recordings are saved to the profile output folder",
+  "open_folder_btn_aria": "Open recordings folder (Alt+O)",
+  "error_open_folder": "Could not open the recordings folder: {error}",
+  "live_last_profile_kept": "The last profile cannot be deleted",
+  "about_shortcut_about": "About AudioCaptor",
+  "about_shortcut_exit": "Exit AudioCaptor",
+  "about_shortcut_open_folder": "Open the recordings folder in Explorer",
+  "about_shortcut_new_profile": "New profile",
+  "about_shortcut_edit_profile": "Edit the profile (on the profile list)",
+  "about_shortcut_delete_profile": "Delete the profile (on the profile list)",
+  "about_shortcut_settings": "Settings",
+  "about_key_ctrl_comma": "Ctrl+Comma",
+  "about_profile_keys_note": "Ctrl+N, F2, Delete and Ctrl+Comma do nothing while recording.",
+  "about_dialog_shortcuts": "In dialogs",
+  "about_shortcut_enter": "Press the button with focus; in a text field of a profile, save the profile",
+  "about_shortcut_escape": "Close the dialog",
+  "about_copy_path": "Copy a path",
+  "about_copy_path_text": "Alt+O opens the recordings folder in Explorer. There Alt+D and then Ctrl+C copy the path of the folder, and Ctrl+Shift+C on a selected file copies the path of the file."
 }

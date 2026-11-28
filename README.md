@@ -123,8 +123,28 @@ AudioCaptor 0.1.2 and older do not know the format of a profile. If you go back 
 | `Alt+R` | Resume recording |
 | `Alt+T` | Stop recording |
 | `Alt+I` | Announce current status, including a running conversion (for screen readers) |
+| `Alt+O` | Open the recordings folder of the active profile in Explorer (also while recording) |
+| `Ctrl+N` | New profile |
+| `F2` | Edit the active profile (on the profile list) |
+| `Delete` | Delete the active profile (on the profile list); with one profile left, the screen reader says that the last profile cannot be deleted |
+| `Ctrl+,` (comma) | Settings |
+| `F1` | About AudioCaptor, with this list of keys |
 | `Tab` | Navigate between UI elements |
-| `Escape` | Close dialogs / minimize to tray |
+| `Escape` | Minimize to tray |
+| `Alt+F4` | Exit (while recording or converting, AudioCaptor asks first) |
+
+`Ctrl+N`, `F2`, `Delete` and `Ctrl+,` do nothing while recording, and none of the window's keys does anything while a dialog is open. In dialogs:
+
+| Shortcut | Action |
+|----------|--------|
+| `Enter` | Press the button with focus; in a text field of a profile, save the profile |
+| `Escape` | Close the dialog |
+
+The tray menu has an underlined letter for every item: open the menu and press the letter. In English these are the letters of the window's keys: `S` Start, `P` Pause, `R` Resume, `T` Stop, `O` Open Recordings Folder, and also `W` Show / Hide Window, `A` About, `Q` Quit.
+
+To copy the path of a recording, press `Alt+O`: Explorer opens the recordings folder. There `Alt+D` and then `Ctrl+C` copy the path of the folder, and `Ctrl+Shift+C` on a selected file copies the path of the file. The **Output Folder** field of a profile also shows the full path of the folder: reach it with `Tab` and copy it with `Ctrl+A`, `Ctrl+C`.
+
+To show a hidden AudioCaptor window with a key from any program, give its shortcut a key: right-click the AudioCaptor shortcut on the desktop or in the Start menu (or press the Applications key on it), choose **Properties**, put the cursor in the **Shortcut key** field and press the key, for example `Ctrl+Alt+A`, then **OK**. Pressing it starts AudioCaptor, or brings the running one to the front, also from the tray. Windows offers this field for shortcuts on the desktop and in the Start menu only.
 
 The global hotkey works even when AudioCaptor is not focused. You can change it in Settings: press Capture, then the key. Capture takes the key itself, not the character it types, so it works the same under any keyboard layout: Ctrl with the Й/Q key is set as Ctrl+Q under the Ukrainian layout too.
 

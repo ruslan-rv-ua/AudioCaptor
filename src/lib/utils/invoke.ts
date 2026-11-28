@@ -110,6 +110,19 @@ export async function getRecordingsDir(): Promise<string> {
   return invoke<string>("get_recordings_dir");
 }
 
+/** Opens the active profile's recordings folder in Explorer, as the tray menu does. */
+export async function openRecordingsFolder(): Promise<void> {
+  return invoke("cmd_open_recordings_folder");
+}
+
+/**
+ * The full path of a profile's recordings folder: a relative folder lies in
+ * the data folder. The profile keeps the folder as it is.
+ */
+export async function fullFolderPath(folder: string): Promise<string> {
+  return invoke<string>("cmd_full_folder_path", { folder });
+}
+
 export async function refreshDevices(): Promise<AudioDevice[]> {
   return invoke<AudioDevice[]>("refresh_devices");
 }

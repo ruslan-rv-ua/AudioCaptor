@@ -87,8 +87,26 @@
             <dt><kbd>Alt+R</kbd></dt><dd>{m.btn_resume()}</dd>
             <dt><kbd>Alt+T</kbd></dt><dd>{m.btn_stop()}</dd>
             <dt><kbd>Alt+I</kbd></dt><dd>{m.about_shortcut_status()}</dd>
+            <dt><kbd>Alt+O</kbd></dt><dd>{m.about_shortcut_open_folder()}</dd>
+            <dt><kbd>Ctrl+N</kbd></dt><dd>{m.about_shortcut_new_profile()}</dd>
+            <dt><kbd>F2</kbd></dt><dd>{m.about_shortcut_edit_profile()}</dd>
+            <dt><kbd>Delete</kbd></dt><dd>{m.about_shortcut_delete_profile()}</dd>
+            <!-- The comma as a word: NVDA skips it at the default punctuation level. -->
+            <dt><kbd>{m.about_key_ctrl_comma()}</kbd></dt><dd>{m.about_shortcut_settings()}</dd>
+            <dt><kbd>F1</kbd></dt><dd>{m.about_shortcut_about()}</dd>
             <dt><kbd>Escape</kbd></dt><dd>{m.about_shortcut_minimize()}</dd>
+            <dt><kbd>Alt+F4</kbd></dt><dd>{m.about_shortcut_exit()}</dd>
           </dl>
+          <p class="note">{m.about_profile_keys_note()}</p>
+
+          <p class="subsection-label">{m.about_dialog_shortcuts()}</p>
+          <dl class="hotkey-dl">
+            <dt><kbd>Enter</kbd></dt><dd>{m.about_shortcut_enter()}</dd>
+            <dt><kbd>Escape</kbd></dt><dd>{m.about_shortcut_escape()}</dd>
+          </dl>
+
+          <p class="subsection-label">{m.about_copy_path()}</p>
+          <p class="note">{m.about_copy_path_text()}</p>
         </section>
 
         <div class="divider"></div>
@@ -203,6 +221,12 @@
 
   .hotkey-dl dd {
     margin: 0;
+    color: var(--text-primary);
+  }
+
+  .note {
+    margin: 2px 0 4px;
+    font-size: 0.825rem;
     color: var(--text-primary);
   }
 

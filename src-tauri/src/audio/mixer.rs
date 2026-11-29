@@ -2,7 +2,8 @@ use crate::audio::types::{AudioCommand, OutputMode};
 use crate::audio::writer::{OutputWriter, RecordedFile};
 use crossbeam_channel::Receiver;
 use ringbuf::traits::{Consumer, Observer};
-use rubato::{FftFixedIn, Resampler};
+use rubato::audioadapter_buffers::direct::InterleavedSlice;
+use rubato::{Fft, FixedSync, Resampler, WindowFunction};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -67,21 +68,28 @@ pub fn start_mixer(config: MixerConfig) -> anyhow::Result<MixerHandle> {
 
 /// Create a rubato resampler if source rate differs from target rate.
 /// `chunk_frames` is the number of frames per channel (not total interleaved samples).
+///
+/// One FFT block per chunk and the BlackmanHarris2 window: the settings of
+/// rubato 0.16's `FftFixedIn` with one sub-chunk, which set the filter and the
+/// delay the recordings have always had. `Fft::new` would split larger chunks
+/// (devices above 51.2 kHz) into several blocks and change both.
 fn maybe_resampler(
     source_rate: u32,
     target_rate: u32,
     channels: usize,
     chunk_frames: usize,
-) -> Option<FftFixedIn<f32>> {
+) -> Option<Fft<f32>> {
     if source_rate == target_rate {
         return None;
     }
-    FftFixedIn::new(
+    Fft::new_custom(
         source_rate as usize,
         target_rate as usize,
         chunk_frames,
         1,
         channels,
+        WindowFunction::BlackmanHarris2,
+        FixedSync::Input,
     )
     .ok()
 }
@@ -101,37 +109,16 @@ fn stereo_to_mono(stereo: &[f32]) -> Vec<f32> {
     stereo.chunks(2).map(|c| (c[0] + c[1]) * 0.5).collect()
 }
 
-/// Deinterleave interleaved samples into per-channel vectors (for rubato).
-fn deinterleave(interleaved: &[f32], channels: usize) -> Vec<Vec<f32>> {
-    let mut result: Vec<Vec<f32>> = (0..channels).map(|_| Vec::new()).collect();
-    for (i, &sample) in interleaved.iter().enumerate() {
-        result[i % channels].push(sample);
-    }
-    result
-}
-
-/// Interleave per-channel vectors back into a single buffer.
-fn interleave(channels: &[Vec<f32>]) -> Vec<f32> {
-    if channels.is_empty() {
-        return vec![];
-    }
-    let frames = channels[0].len();
-    let num_ch = channels.len();
-    let mut result = Vec::with_capacity(frames * num_ch);
-    for frame in 0..frames {
-        for ch in channels {
-            result.push(ch[frame]);
-        }
-    }
-    result
-}
-
-/// Resample exactly `chunk_frames` frames from the front of `buf` (interleaved).
-/// Returns the resampled interleaved output.
-fn resample_chunk(buf: &[f32], channels: usize, resampler: &mut FftFixedIn<f32>) -> Vec<f32> {
-    let deint = deinterleave(buf, channels);
-    match resampler.process(&deint, None) {
-        Ok(resampled) => interleave(&resampled),
+/// Resample exactly one chunk (`input_frames_next` frames) from the front of
+/// `buf` (interleaved). Returns the resampled interleaved output: no frames
+/// while the resampler is still filling its FFT block, then whole blocks.
+fn resample_chunk(buf: &[f32], channels: usize, resampler: &mut Fft<f32>) -> Vec<f32> {
+    let frames = buf.len() / channels;
+    let resampled = InterleavedSlice::new(buf, channels, frames)
+        .map_err(|e| e.to_string())
+        .and_then(|input| resampler.process(&input, None).map_err(|e| e.to_string()));
+    match resampled {
+        Ok(output) => output.take_data(),
         Err(e) => {
             log::error!("Resample error: {}", e);
             buf.to_vec()
@@ -577,35 +564,6 @@ mod tests {
     }
 
     #[test]
-    fn deinterleave_splits_channels() {
-        let interleaved = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-        let channels = deinterleave(&interleaved, 2);
-        assert_eq!(channels.len(), 2);
-        assert_eq!(channels[0], vec![1.0, 3.0, 5.0]);
-        assert_eq!(channels[1], vec![2.0, 4.0, 6.0]);
-    }
-
-    #[test]
-    fn interleave_merges_channels() {
-        let channels = vec![vec![1.0, 3.0, 5.0], vec![2.0, 4.0, 6.0]];
-        let result = interleave(&channels);
-        assert_eq!(result, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
-    }
-
-    #[test]
-    fn interleave_deinterleave_roundtrip() {
-        let original = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-        let deint = deinterleave(&original, 2);
-        let reint = interleave(&deint);
-        assert_eq!(original, reint);
-    }
-
-    #[test]
-    fn interleave_empty() {
-        assert_eq!(interleave(&[]), Vec::<f32>::new());
-    }
-
-    #[test]
     fn convert_channels_same_passthrough() {
         let data = vec![1.0, 2.0, 3.0, 4.0];
         let result = convert_channels(data.clone(), 2, 2);
@@ -718,6 +676,127 @@ mod tests {
             "nothing more after the first stop"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Feeds `seconds` of a `hz` tone at `device` Hz through the mixer's
+    /// resampler for `profile` Hz in chunks of `chunk` frames, as the mixer
+    /// loop does, and returns the resampler and its interleaved output.
+    fn resample_tone(
+        device: u32,
+        profile: u32,
+        channels: usize,
+        chunk: usize,
+        seconds: f32,
+        hz: f32,
+    ) -> (Fft<f32>, Vec<f32>, usize) {
+        let mut resampler = maybe_resampler(device, profile, channels, chunk).unwrap();
+        let chunks = (seconds * device as f32) as usize / chunk;
+        let mut output = Vec::new();
+        for k in 0..chunks {
+            let buf: Vec<f32> = (k * chunk..(k + 1) * chunk)
+                .flat_map(|frame| {
+                    let t = frame as f32 / device as f32;
+                    let s = 0.5 * (2.0 * std::f32::consts::PI * hz * t).sin();
+                    std::iter::repeat_n(s, channels)
+                })
+                .collect();
+            output.extend(resample_chunk(&buf, channels, &mut resampler));
+        }
+        (resampler, output, chunks * chunk)
+    }
+
+    /// The pitch of a mono tone from its rising zero crossings.
+    fn tone_hz(samples: &[f32], rate: u32) -> f32 {
+        let rising = samples
+            .windows(2)
+            .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+            .count();
+        rising as f32 * rate as f32 / samples.len() as f32
+    }
+
+    #[test]
+    fn same_rate_needs_no_resampler() {
+        assert!(maybe_resampler(48_000, 48_000, 2, 480).is_none());
+    }
+
+    #[test]
+    fn resampling_keeps_duration_pitch_and_level_at_every_profile_rate() {
+        // (device rate, profile rate, chunk): the chunk is 10 ms of the faster
+        // of the two devices, so a 44.1 kHz device beside a 48 kHz one gets
+        // 480-frame chunks that are not whole FFT blocks.
+        let cases = [
+            (48_000, 8_000, 480),
+            (48_000, 16_000, 480),
+            (48_000, 44_100, 480),
+            (44_100, 8_000, 441),
+            (44_100, 16_000, 441),
+            (44_100, 48_000, 441),
+            (44_100, 48_000, 480),
+            (16_000, 48_000, 480),
+            (96_000, 48_000, 960),
+            (96_000, 8_000, 960),
+        ];
+        for (device, profile, chunk) in cases {
+            for channels in [1usize, 2] {
+                let what = format!("{device} -> {profile} Hz, chunk {chunk}, {channels} ch");
+                let (resampler, output, frames_in) =
+                    resample_tone(device, profile, channels, chunk, 2.0, 1000.0);
+                assert_eq!(output.len() % channels, 0, "{what}");
+                let frames_out = output.len() / channels;
+
+                // Duration: the input's length at the profile rate, short by
+                // at most the part of one FFT block still in the resampler.
+                let expected = frames_in as f64 * profile as f64 / device as f64;
+                let block_out = 2 * resampler.output_delay();
+                assert!(
+                    frames_out as f64 <= expected + 0.5
+                        && frames_out as f64 > expected - block_out as f64,
+                    "{what}: {frames_out} frames, expected about {expected}"
+                );
+
+                // Every channel carries the same tone.
+                let ch: Vec<Vec<f32>> = (0..channels)
+                    .map(|c| output.iter().skip(c).step_by(channels).copied().collect())
+                    .collect();
+                for c in &ch[1..] {
+                    assert_eq!(c, &ch[0], "{what}");
+                }
+
+                // Pitch and level, after the resampler's delay has passed.
+                let steady = &ch[0][resampler.output_delay() + profile as usize / 10..];
+                let hz = tone_hz(steady, profile);
+                assert!((hz - 1000.0).abs() < 5.0, "{what}: {hz} Hz");
+                let rms = (steady.iter().map(|s| s * s).sum::<f32>() / steady.len() as f32).sqrt();
+                let expected_rms = 0.5 / 2f32.sqrt();
+                assert!(
+                    (rms / expected_rms - 1.0).abs() < 0.01,
+                    "{what}: RMS {rms}, expected {expected_rms}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn resampler_uses_one_fft_block_per_chunk() {
+        // rubato 0.16's `FftFixedIn` with one sub-chunk: the FFT block is the
+        // chunk rounded up to whole blocks of the rate ratio, and the delay is
+        // half the output block. `Fft::new` would split a 960-frame chunk into
+        // three blocks and give a 80-frame delay here.
+        for (device, profile, chunk, delay) in [
+            (96_000, 48_000, 960, 240),
+            (48_000, 44_100, 480, 220),
+            (44_100, 48_000, 441, 240),
+            (44_100, 48_000, 480, 320),
+            (48_000, 8_000, 480, 40),
+        ] {
+            let resampler = maybe_resampler(device, profile, 2, chunk).unwrap();
+            assert_eq!(
+                resampler.output_delay(),
+                delay,
+                "{device} -> {profile} Hz, chunk {chunk}"
+            );
+            assert_eq!(resampler.input_frames_next(), chunk);
+        }
     }
 
     #[test]

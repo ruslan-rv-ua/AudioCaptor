@@ -25,7 +25,7 @@ tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 wasapi = "0.27"
-rubato = "0.16"
+rubato = "5.1"
 # Opus: libopus (C, built with CMake by opusic-sys) and the Ogg container (decision-8)
 opus = "0.4"
 ogg = "0.9"

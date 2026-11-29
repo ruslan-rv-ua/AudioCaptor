@@ -7,7 +7,8 @@ use super::wav::WavPcm;
 use super::{Codec, Control, ConvertError, Job};
 use ogg::{PacketReader, PacketWriteEndInfo, PacketWriter};
 use opus::{Application, Bitrate, Channels, Decoder, Encoder};
-use rubato::{FftFixedIn, Resampler};
+use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
+use rubato::{Fft, FixedSync, Resampler, WindowFunction};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::Path;
@@ -348,7 +349,7 @@ fn read_native(
 /// Changes the sample rate of the recording to one libopus accepts (44.1 kHz to
 /// 48 kHz), a chunk at a time.
 struct Resampling {
-    fft: FftFixedIn<f32>,
+    fft: Fft<f32>,
     channels: usize,
     /// Input frames per chunk.
     chunk: usize,
@@ -367,8 +368,19 @@ impl Resampling {
         // 48 kHz); a chunk of whole blocks gives the same output every time.
         let unit = (from / gcd(from, to)) as usize;
         let chunk = unit * 2048usize.div_ceil(unit);
-        let fft = FftFixedIn::<f32>::new(from as usize, to as usize, chunk, 1, channels)
-            .map_err(ConvertError::failed)?;
+        // One FFT block per chunk and the BlackmanHarris2 window, as rubato
+        // 0.16's `FftFixedIn` with one sub-chunk did: `Fft::new` would split
+        // this chunk into eight smaller blocks, with a lower cutoff.
+        let fft = Fft::<f32>::new_custom(
+            from as usize,
+            to as usize,
+            chunk,
+            1,
+            channels,
+            WindowFunction::BlackmanHarris2,
+            FixedSync::Input,
+        )
+        .map_err(ConvertError::failed)?;
         let skip = fft.output_delay();
         Ok(Self {
             fft,
@@ -397,20 +409,21 @@ impl Resampling {
                 };
             }
         }
+        let input = SequentialSliceOfVecs::new(&self.input, self.channels, self.chunk)
+            .map_err(ConvertError::failed)?;
         let output = self
             .fft
-            .process(&self.input, None)
-            .map_err(ConvertError::failed)?;
-        let frames_out = output.first().map_or(0, Vec::len);
+            .process(&input, None)
+            .map_err(ConvertError::failed)?
+            .take_data();
+        // `output` is interleaved already: drop the delay's frames from its front.
+        let frames_out = output.len() / self.channels;
         let dropped = self.skip.min(frames_out);
         self.skip -= dropped;
         self.ready.clear();
         self.taken = 0;
-        for frame in dropped..frames_out {
-            for channel in &output {
-                self.ready.push(channel[frame]);
-            }
-        }
+        self.ready
+            .extend_from_slice(&output[dropped * self.channels..]);
         Ok(())
     }
 

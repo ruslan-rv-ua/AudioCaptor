@@ -43,7 +43,7 @@ log = "0.4"
 [target.'cfg(windows)'.dependencies]
 # Win32_Media_MediaFoundation: the MP3 encoder of Windows (decision-5). Its
 # functions are loaded at run time, never imported (convert/media_foundation.rs).
-windows = { version = "0.59", features = [
+windows = { version = "0.62", features = [
     "Win32_Globalization",
     "Win32_Media_Audio",
     "Win32_Media_MediaFoundation",
@@ -54,11 +54,12 @@ windows = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_UI_Input_KeyboardAndMouse",
 ] }
-windows-core = "0.59"
+# 0.62: the version Tauri and wry use, so the WebView2 interfaces of
+# webview2-com (webview.rs) share it.
+windows-core = "0.62"
 # The WebView2 interfaces behind Tauri's `with_webview`, at the versions wry uses,
 # to turn off the browser keys and menu (webview.rs).
 webview2-com = "0.39"
-windows-core-webview2 = { package = "windows-core", version = "0.62" }
 
 [dev-dependencies]
 # WAV files in tests: written as AudioCaptor 0.4.1 and older wrote them, and read

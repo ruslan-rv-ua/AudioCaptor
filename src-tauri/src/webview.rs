@@ -14,7 +14,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use webview2_com::{AcceleratorKeyPressedEventHandler, ContextMenuRequestedEventHandler};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU};
-use windows_core_webview2::{Interface, Result};
+use windows_core::{Interface, Result};
 
 /// Applies both guards to the main window's webview.
 pub fn disable_browser_features<R: Runtime>(app: &tauri::AppHandle<R>) {

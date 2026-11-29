@@ -1,9 +1,11 @@
 ---
 id: TASK-56
 title: Прив'язки до Windows (windows, windows-core) оновлено до 0.62
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-11-28T18:44:00Z'
+updated_date: '2026-11-29T01:45:46Z'
 labels:
   - backend
   - model-sonnet
@@ -25,7 +27,7 @@ ordinal: 20200
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 `windows` і `windows-core` у `src-tauri/Cargo.toml` — 0.62, та сама версія, що в Tauri; `just check` проходить
+- [x] #1 `windows` і `windows-core` у `src-tauri/Cargo.toml` — 0.62, та сама версія, що в Tauri; `just check` проходить
 - [ ] #2 Конвертація в MP3 працює, як раніше: тести Rust і сценарій `mp3` у `just smoke`
 - [ ] #3 Програма помічає підключення й відключення аудіопристроїв, як раніше
 - [ ] #4 Час у журналі — за годинником Windows, мова програми за мовою системи визначається, як раніше, а клавіші й меню браузера у вікні вимкнено, як після TASK-44
@@ -40,3 +42,9 @@ ordinal: 20200
 - [ ] #4 Документацію оновлено там, де змінилася поведінка чи порядок роботи (README.md, README_UK.md, DEVELOPMENT.md)
 - [ ] #5 CHANGELOG.md оновлено: лише зміни, помітні користувачам (без подробиць про інструменти, тести, CI чи збірку)
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-11-29, головна сесія: diff переглянуто, `just check` повторено (пройшов); за рішенням власника гілку feature/task-56-windows-0.62 злито в develop без смоуку. Задача лишається відкритою: AC #2–#5 закриє один повний `just smoke` і запуск CI вручну після решти оновлень 0.5.0 (TASK-57–60, TASK-63).
+<!-- SECTION:NOTES:END -->

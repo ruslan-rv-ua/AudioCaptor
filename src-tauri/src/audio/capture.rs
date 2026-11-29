@@ -46,7 +46,7 @@ fn probe_format(device_id: &str, loopback: bool) -> anyhow::Result<(u32, u16, u1
     } else {
         Direction::Capture
     };
-    let device = crate::audio::devices::get_device_by_id(device_id, &direction)?;
+    let device = crate::audio::devices::get_device_by_id(device_id, direction)?;
     let audio_client = device.get_iaudioclient()?;
     let format = audio_client.get_mixformat()?;
     Ok((
@@ -122,7 +122,7 @@ fn capture_thread(
         Direction::Capture
     };
 
-    let device = match crate::audio::devices::get_device_by_id(&device_id, &direction) {
+    let device = match crate::audio::devices::get_device_by_id(&device_id, direction) {
         Ok(d) => d,
         Err(e) => {
             log::error!("Capture thread: failed to get device: {}", e);
@@ -159,7 +159,8 @@ fn capture_thread(
         buffer_duration_hns: min_period,
     };
 
-    if let Err(e) = audio_client.initialize_client(&format, &Direction::Capture, &stream_mode) {
+    // No session GUID: the stream joins the process's default audio session.
+    if let Err(e) = audio_client.initialize_client(&format, Direction::Capture, stream_mode, None) {
         log::error!("Capture thread: failed to initialize client: {}", e);
         return;
     }
@@ -222,8 +223,10 @@ fn capture_loop(
                     if read_buf.len() < needed {
                         read_buf.resize(needed, 0u8);
                     }
+                    // A packet flagged silent arrives as zeros: read_from_device
+                    // fills it with them itself.
                     match capture_client.read_from_device(&mut read_buf[..needed]) {
-                        Ok((frames_read, _flags)) if frames_read > 0 => {
+                        Ok((frames_read, _info)) if frames_read > 0 => {
                             let byte_count = frames_read as usize * block_align as usize;
                             let samples = bytes_to_f32(&read_buf[..byte_count], bits_per_sample);
                             let pushed = producer.push_slice(&samples);

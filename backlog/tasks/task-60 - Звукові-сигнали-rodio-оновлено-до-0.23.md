@@ -4,6 +4,7 @@ title: Звукові сигнали (rodio) оновлено до 0.23
 status: To Do
 assignee: []
 created_date: '2026-11-28T18:44:04Z'
+updated_date: '2026-11-29T08:40:57Z'
 labels:
   - backend
   - audio
@@ -40,3 +41,9 @@ ordinal: 20240
 - [ ] #4 Документацію оновлено там, де змінилася поведінка чи порядок роботи (README.md, README_UK.md, DEVELOPMENT.md)
 - [ ] #5 CHANGELOG.md оновлено: лише зміни, помітні користувачам (без подробиць про інструменти, тести, CI чи збірку)
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-11-29, головна сесія: після TASK-57 у `Cargo.lock` лишилися `windows` 0.62.2 і 0.54.0 (через `rodio` 0.20 → `cpal` 0.15). Ця задача має прибрати 0.54, щоб виконався AC #1 TASK-57 («одна версія `windows`»); перевірити `cargo tree -i windows@0.54.0`.
+<!-- SECTION:NOTES:END -->

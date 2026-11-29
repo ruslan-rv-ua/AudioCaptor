@@ -134,7 +134,8 @@ just dev
 `just check` запускає всі локальні перевірки по черзі й зупиняється на першій помилці:
 
 1. `pnpm vite:build` — збирає інтерфейс і генерує `src/paraglide/` (без цих файлів `pnpm check` не працює);
-2. `pnpm check` — svelte-check і перевірка типів TypeScript;
+2. `pnpm check` — svelte-check, перевірка типів TypeScript і перевірка перекладів
+   (`scripts/check-messages.mjs`: кожен текст є в усіх мовах, без порожніх і з тими самими `{змінними}`);
 3. `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`;
 4. `cargo test --manifest-path src-tauri/Cargo.toml`;
 5. `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check`.
@@ -164,16 +165,21 @@ cargo fmt --manifest-path src-tauri/Cargo.toml
 - Кожен пункт `CHANGELOG.md` — один рядок, без ручних переносів, хоч би яким довгим він був. Release бере розділ
   версії як є описом релізу на GitHub, а там кожен перенос рядка стає новим рядком: речення рвуться, і NVDA в
   режимі огляду читає пункт уривками (TASK-24).
-- Paraglide завантажує два модулі inlang з jsDelivr за адресами в `project.inlang/settings.json` і виконує їх під
-  час кожної збірки інтерфейсу: `@inlang/plugin-message-format` (читає `messages/*.json`) і
-  `@inlang/message-lint-rule-missing-translation`. Версії в адресах закріплені (TASK-40), тож нова публікація
-  пакета сама до збірки не потрапить. Щоб оновити модуль:
-  1. Подивіться версії: `npm view @inlang/plugin-message-format versions dist-tags` (так само для другого
-     пакета). Мажорна версія має підходити до встановленого `@inlang/paraglide-js`; про несумісність з
-     Paraglide 2 пише список змін пакета.
-  2. Змініть номер версії в адресі в `project.inlang/settings.json`.
-  3. Запустіть `pnpm vite:build` до й після зміни, скопіювавши `src/paraglide/` перед зміною, і порівняйте
-     обидві копії (`git diff --no-index <копія> src/paraglide`): тексти обома мовами не мають змінитися.
+- Тексти збирає Paraglide 3 (`@inlang/paraglide-js`). Він читає `messages/*.json` через модуль inlang
+  `@inlang/plugin-message-format`. Модуль — звичайний npm-пакет у `devDependencies`, його точна версія записана
+  в `pnpm-lock.yaml`, а `project.inlang/settings.json` вказує на файл у `node_modules`
+  (`./node_modules/@inlang/plugin-message-format/dist/index.js`; шлях рахується від кореня репозиторію). Тож
+  збірка інтерфейсу нічого не завантажує з інтернету, а `pnpm audit` бачить цей модуль (TASK-63). Адрес CDN у
+  `modules` не додавайте. Колишнє правило `@inlang/message-lint-rule-missing-translation` прибрано: inlang SDK
+  пропускав його ще з Paraglide 2. Повноту перекладів перевіряє `scripts/check-messages.mjs` у `pnpm check`.
+- Щоб оновити Paraglide або модуль перекладів:
+  1. Подивіться версії: `npm view @inlang/plugin-message-format versions dist-tags` (так само для
+     `@inlang/paraglide-js`). Мажорна версія модуля має підходити до inlang SDK, від якого залежить
+     встановлений `@inlang/paraglide-js`.
+  2. Оновіть пакет: `pnpm add -D @inlang/plugin-message-format@<версія>`.
+  3. Перед оновленням і після нього зберіть тексти в окремі теки:
+     `pnpm exec paraglide-js compile --project ./project.inlang --outdir <тека>`, і порівняйте обидві
+     (`git diff --no-index <тека до> <тека після>`): тексти обома мовами не мають змінитися.
   4. Запустіть `just check` і `just build`.
 
 ## Структура проєкту
@@ -228,6 +234,7 @@ AudioCaptor/
 ├── project.inlang/             # Налаштування Paraglide (inlang)
 ├── backlog/                    # Задачі, чернетки, рішення, документи, етапи (Backlog.md)
 ├── scripts/
+│   ├── check-messages.mjs      # Перевірка, що кожен текст має обидві мови (pnpm check)
 │   └── smoke-nvda.ps1          # Перевірка зібраного exe з NVDA (just smoke)
 ├── .cargo/config.toml          # Налаштування збирання для всіх викликів cargo: +crt-static, файл CMake
 ├── .github/workflows/          # CI (ci.yml) і Release (release.yml)

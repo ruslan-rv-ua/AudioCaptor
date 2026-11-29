@@ -395,18 +395,19 @@ TASK-20 — ще й журнал у `logs` поруч із ним. Нинішн�
 
 ## Значки
 
-Значки генерує Tauri CLI з одного PNG:
+Значки генерує Tauri CLI з вихідного логотипа 1024×1024 `src-tauri/icons/source/logo_audiocaptor.png`:
 
 ```powershell
-pnpm tauri icon src-tauri/icons/128x128.png
+pnpm tauri icon src-tauri/icons/source/logo_audiocaptor.png
 ```
 
 Команда перезаписує всі варіанти в `src-tauri/icons/`: ICO для Windows, ICNS для macOS, PNG різних розмірів
-(зокрема логотипи Windows Store `Square*Logo.png` і `StoreLogo.png`) і значки для Android та iOS.
+(зокрема логотипи Windows Store `Square*Logo.png` і `StoreLogo.png`) і значки для Android та iOS. Теку
+`source/` вона не чіпає, а збірка її не бере: exe отримує лише значки, названі в `tauri.conf.json`.
 
-Вихідного файлу 1024×1024, з якого зроблено нинішні значки, у репозиторії вже немає, а `128x128.png` малий:
-усе, що більше за 128 пікселів (`icon.png`, `128x128@2x.png`, ICNS, значки iOS), вийде збільшеним і
-розмитим. Для нового логотипа передайте команді PNG 1024×1024.
+Нинішні значки зроблено саме з цього логотипа. Не передавайте команді менший файл, наприклад `128x128.png`:
+усе, що більше за нього (`icon.png`, `128x128@2x.png`, ICNS, значки iOS), вийде збільшеним і розмитим. Новий
+логотип теж має бути PNG 1024×1024; покладіть його на місце старого.
 
 Значок вебсторінки `public/favicon.png` (32×32) команда не створює: його роблять окремо (раніше — у
 ImageMagick).

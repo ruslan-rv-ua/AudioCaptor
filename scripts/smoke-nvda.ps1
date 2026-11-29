@@ -60,7 +60,10 @@
                (the test closes that Explorer window, and no other), and Alt+O creates the folder
                when it is missing. In Settings and in About, Alt+O, Ctrl+N, Ctrl+Comma, F2 and
                Delete open nothing. Under the Ukrainian layout Ctrl+N, Ctrl+Comma and Alt+O work
-               the same, and NVDA+T still reads the window title. While recording, Ctrl+N,
+               the same, and so do the record keys (backlog TASK-65): Alt+I says the state, Alt+S
+               starts, Alt+P pauses, Alt+R resumes and Alt+T stops a recording (a recording that
+               a failed step left on is stopped with the Stop button). NVDA+T still reads the
+               window title. While recording, Ctrl+N,
                Ctrl+Comma, F2 and Delete open nothing and Alt+O still opens the folder. The tray
                menu opens (as a right click on the icon does), NVDA reads each item with its own
                letter, and O in the menu opens the folder. Last, one profile is deleted and Delete
@@ -1758,6 +1761,21 @@ function Get-TrayMenu {
     return $h
 }
 
+# Stops a recording that a failed step left on, with the Stop button itself rather than a key:
+# the button exists only while recording or paused.
+function Stop-RecordingByButton {
+    if (-not $script:AppProc) { return }
+    $stop = Find-ByName $UI.Stop
+    if (-not $stop) { return }
+    try {
+        $stop.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $null = Wait-Until "the '$($UI.Start)' button" { Find-ByName $UI.Start } 5
+        $Notes.Add("[$script:CurrentScenario] a step left the recording on; the test stopped it with the Stop button.")
+    } catch {
+        $Notes.Add("[$script:CurrentScenario] a step left the recording on and the Stop button did not stop it: $($_.Exception.Message). The test copy is closed at the end of the scenario.")
+    }
+}
+
 function Invoke-KeysScenario {
     Invoke-Step 'Start: the window opens with focus on the profile list' {
         if (-not $script:PlaybackDeviceId) { throw 'Windows has no default playback device; this scenario records system audio and needs one' }
@@ -1886,9 +1904,44 @@ function Invoke-KeysScenario {
         Invoke-Step 'Alt+O under the Ukrainian layout opens the recordings folder' {
             Test-OpensRecordingsFolder { Send-Keys 'Alt+O' } $UI.ProfileList
         }
+
+        # The record keys too (backlog TASK-65): S, P, R, T and I type Cyrillic letters there.
+        Invoke-Step 'Alt+I under the Ukrainian layout: NVDA says Ready' { Send-Keys 'Alt+I' } -Once $UI.Ready
+
+        Invoke-Step "Alt+S under the Ukrainian layout starts recording: focus moves to '$($UI.Pause)'" {
+            Send-Keys 'Alt+S'
+            $null = Wait-Until "the '$($UI.Pause)' button" { Find-ByName $UI.Pause }
+            Confirm-Focus $UI.Pause
+        } -Once $UI.Started
+
+        Invoke-Step 'Alt+I under the Ukrainian layout while recording: NVDA says Recording and the time' {
+            Start-Sleep -Seconds 1  # past 00:00:00
+            Send-Keys 'Alt+I'
+        } -Expect $UI.RecordingInfo
+
+        Invoke-Step "Alt+P under the Ukrainian layout pauses: focus moves to '$($UI.Resume)'" {
+            Send-Keys 'Alt+P'
+            $null = Wait-Until "the '$($UI.Resume)' button" { Find-ByName $UI.Resume }
+            Confirm-Focus $UI.Resume
+        } -Once $UI.Paused
+
+        Invoke-Step "Alt+R under the Ukrainian layout resumes: focus moves to '$($UI.Pause)'" {
+            Send-Keys 'Alt+R'
+            $null = Wait-Until "the '$($UI.Pause)' button" { Find-ByName $UI.Pause }
+            Confirm-Focus $UI.Pause
+        } -Once $UI.Resumed
+
+        Invoke-Step "Alt+T under the Ukrainian layout stops the recording: focus moves to '$($UI.Start)'" {
+            Send-Keys 'Alt+T'
+            $null = Wait-Until "the '$($UI.Start)' button" { Find-ByName $UI.Start }
+            Confirm-Focus $UI.Start
+        } -Once $UI.Stopped
     } finally {
+        Stop-RecordingByButton
         Restore-KeyboardLayout
     }
+
+    Invoke-Step "Tab to the '$($UI.ProfileList)' list" { Move-Focus $UI.ProfileList } -Expect $UI.ProfileList
 
     # NVDA's own keys still reach NVDA: NVDA+T reads the window title.
     Invoke-Step 'NVDA+T (Insert+T) reads the window title: NVDA says AudioCaptor, focus stays on the list' {

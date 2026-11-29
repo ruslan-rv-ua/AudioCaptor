@@ -370,7 +370,12 @@
       return;
     }
 
-    const key = e.key.toLowerCase();
+    // The record keys take the physical key too (backlog TASK-65): under the
+    // Ukrainian layout `key` is a Cyrillic letter. Not with AltGr (Ctrl+Alt),
+    // which types letters there. F4 has no letter, so it comes from `key`.
+    const letter = /^Key([A-Z])$/.exec(e.code)?.[1];
+    if (letter && (e.ctrlKey || e.metaKey)) return;
+    const key = letter ? letter.toLowerCase() : e.key.toLowerCase();
     switch (key) {
       case "s":
         if (recording.state !== "Idle") break;

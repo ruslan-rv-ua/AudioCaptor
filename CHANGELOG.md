@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The Output Folder field of a profile now shows the full path of the folder, for example the `Recordings` folder inside `AudioCaptor-data`, instead of only `Recordings`. You can reach it with Tab and copy it with Ctrl+A and Ctrl+C. The profile keeps the folder as before, so the default folder stays next to the program when you move it.
 
+### Fixed
+
+- Alt+S, Alt+P, Alt+R, Alt+T and Alt+I now work under any keyboard layout. They take the key you press, not the letter it types. Before, under the Ukrainian layout they did nothing: the recording did not start, pause, resume or stop, and Alt+I said nothing.
+
 ## [0.4.2] — 2026-11-28
 
 ### Fixed

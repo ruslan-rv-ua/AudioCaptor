@@ -1,10 +1,11 @@
 ---
 id: TASK-63
 title: Переклади збирає Paraglide 3 без завантаження модулів з інтернету
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-11-23T18:45:48Z'
-updated_date: '2026-11-28T18:50:03Z'
+updated_date: '2026-11-29T11:02:42Z'
 labels:
   - security
   - frontend
@@ -30,11 +31,11 @@ Paraglide (`@inlang/paraglide-js` 2.29.3) збирає тексти інтерф
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 `@inlang/paraglide-js` — 3.x у `package.json` і `pnpm-lock.yaml`; `just check` проходить
-- [ ] #2 `project.inlang/settings.json` не має адрес CDN: модулі inlang беруться з npm-пакетів, закріплених у `pnpm-lock.yaml`, і збірка фронтенду нічого не завантажує з інтернету
+- [x] #1 `@inlang/paraglide-js` — 3.x у `package.json` і `pnpm-lock.yaml`; `just check` проходить
+- [x] #2 `project.inlang/settings.json` не має адрес CDN: модулі inlang беруться з npm-пакетів, закріплених у `pnpm-lock.yaml`, і збірка фронтенду нічого не завантажує з інтернету
 - [ ] #3 Усі тексти інтерфейсу англійською й українською показуються й озвучуються, як раніше, і мова перемикається в налаштуваннях, як раніше; повний `just smoke` проходить
-- [ ] #4 Перевірка, що кожен текст має обидві мови, і далі діє (або її замінено рівноцінною)
-- [ ] #5 `DEVELOPMENT.md` пояснює, звідки беруться модулі перекладів і як їх оновлювати
+- [x] #4 Перевірка, що кожен текст має обидві мови, і далі діє (або її замінено рівноцінною)
+- [x] #5 `DEVELOPMENT.md` пояснює, звідки беруться модулі перекладів і як їх оновлювати
 <!-- AC:END -->
 
 ## Definition of Done
@@ -56,4 +57,8 @@ Paraglide (`@inlang/paraglide-js` 2.29.3) збирає тексти інтерф
 2026-11-27, план етапів: закріплення версій модулів винесено в окрему задачу TASK-40 (етап 0.4.1); тут лишається перехід на Paraglide 3 з модулями з npm.
 
 2026-11-28, головна сесія: чернетку DRAFT-7 перетворено на задачу за рішенням власника, етап 0.5.0. Мітку effort-low замінено на effort-medium: тепер це перехід на нову мажорну версію Paraglide, а не лише закріплення версій. Задача змінює залежності, тож перед закриттям потрібен CI, запущений вручну.
+
+2026-11-29, робоча сесія: Paraglide 3.2.2, модуль @inlang/plugin-message-format 4.6.2 з npm за локальним шляхом у settings.json; збірка без мережі перевірена блокуванням з'єднань. Правило missing-translation inlang SDK пропускав і в Paraglide 2, тож його замінено на scripts/check-messages.mjs у pnpm check. Тексти обох мов і інтерфейс у браузері однакові до й після; exe без змін (4 737 024 байти). just check пройшов. Коміт 04449cb на feature/task-63-paraglide-3. Бракує фінального just smoke і ручного CI.
+
+2026-11-29, головна сесія: звіт перевірено (diff, повторний `just check` — 171 тест і «Translation check passed: 158 texts in en, uk»; ліцензії `@inlang/paraglide-js` 3.2.2 і `@inlang/plugin-message-format` 4.6.2 — MIT; CI і Release ставлять Node 22, де є `import.meta.dirname`), власник прийняв; гілку feature/task-63-paraglide-3 злито в develop без смоуку за планом пакета оновлень 0.5.0 (див. TASK-55). Задача лишається відкритою до фінального `just smoke` (AC #3) і ручного запуску CI.
 <!-- SECTION:NOTES:END -->

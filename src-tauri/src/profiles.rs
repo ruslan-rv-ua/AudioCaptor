@@ -27,7 +27,25 @@ fn default_output_format() -> String {
     OutputFormat::Wav.id().to_string()
 }
 
+/// The name of the profile the app creates on a first run, in the interface
+/// language of that run. It is the user's data from then on: a later language
+/// change does not rename it.
+pub fn first_profile_name(language: &str) -> &'static str {
+    match language {
+        "uk" => "Мої записи",
+        _ => "My recordings",
+    }
+}
+
 impl RecordingProfile {
+    /// The profile the app creates on a first run in the given language.
+    pub fn first(language: &str) -> Self {
+        Self {
+            name: first_profile_name(language).to_string(),
+            ..Self::default()
+        }
+    }
+
     /// The format to record in. A format this version does not know records WAV.
     pub fn format(&self) -> OutputFormat {
         OutputFormat::from_id(&self.output_format).unwrap_or_default()
@@ -40,7 +58,7 @@ impl Default for RecordingProfile {
     fn default() -> Self {
         Self {
             id: "default".to_string(),
-            name: "Default".to_string(),
+            name: first_profile_name("en").to_string(),
             description: String::new(),
             output_folder: PathBuf::from("Recordings"),
             output_mode: OutputMode::Mix,
@@ -116,10 +134,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn first_profile_is_named_in_the_first_run_language() {
+        let uk = RecordingProfile::first("uk");
+        assert_eq!(uk.name, "Мої записи");
+        assert_eq!(uk.id, "default");
+        let en = RecordingProfile::first("en");
+        assert_eq!(en.name, "My recordings");
+        assert_eq!(en.id, "default");
+        // Only the name depends on the language.
+        assert_eq!(
+            uk,
+            RecordingProfile {
+                name: "Мої записи".into(),
+                ..en
+            }
+        );
+    }
+
+    #[test]
     fn default_profile_has_expected_values() {
         let p = RecordingProfile::default();
         assert_eq!(p.id, "default");
-        assert_eq!(p.name, "Default");
+        assert_eq!(p.name, "My recordings");
         assert_eq!(p.output_mode, OutputMode::Mix);
         assert_eq!(p.sample_rate, 48000);
         assert_eq!(p.mic_volume, 1.0);
@@ -252,7 +288,7 @@ mod tests {
         let mut profiles = vec![RecordingProfile::default()];
         let dup = RecordingProfile {
             id: "other-id".into(),
-            name: "Default".into(),
+            name: "My recordings".into(),
             ..RecordingProfile::default()
         };
         let result = save_profile(&mut profiles, dup);

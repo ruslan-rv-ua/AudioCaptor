@@ -62,6 +62,24 @@ impl Default for Settings {
     }
 }
 
+impl Settings {
+    /// The settings of a first run in the given interface language: used when
+    /// `settings.json` is missing or could not be read. The first profile is
+    /// named in that language.
+    pub fn first_run(language: &str) -> Self {
+        Self {
+            language: language.to_string(),
+            profiles: vec![RecordingProfile::first(language)],
+            ..Self::default()
+        }
+    }
+
+    /// `first_run` in the language Windows uses.
+    fn first_run_detected() -> Self {
+        Self::first_run(crate::portable::detect_language())
+    }
+}
+
 fn settings_path() -> anyhow::Result<PathBuf> {
     Ok(crate::portable::data_dir()?.join("settings.json"))
 }
@@ -97,7 +115,7 @@ pub(crate) fn migrate_settings(mut settings: Settings) -> Settings {
             2 => {
                 // Ensure at least one profile exists
                 if settings.profiles.is_empty() {
-                    settings.profiles = vec![RecordingProfile::default()];
+                    settings.profiles = vec![RecordingProfile::first(&settings.language)];
                     settings.active_profile_id = "default".to_string();
                 }
                 settings.version = 3;
@@ -135,11 +153,11 @@ pub fn read_settings() -> Settings {
     }
     let path = match settings_path() {
         Ok(p) => p,
-        Err(_) => return Settings::default(),
+        Err(_) => return Settings::first_run_detected(),
     };
     let contents = match fs::read_to_string(&path) {
         Ok(c) => c,
-        Err(_) => return Settings::default(),
+        Err(_) => return Settings::first_run_detected(),
     };
     let settings: Settings = serde_json::from_str(&contents).unwrap_or_default();
     migrate_settings(settings)
@@ -170,7 +188,7 @@ pub fn read_settings_at_startup() -> StartupSettings {
             loaded
         }
         Err(_) => StartupSettings {
-            settings: Settings::default(),
+            settings: Settings::first_run_detected(),
             unreadable_kept_at: None,
             write_back: false,
         },
@@ -182,7 +200,7 @@ fn read_settings_from(dir: &Path) -> StartupSettings {
     let parsed = match fs::read(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return StartupSettings {
-                settings: Settings::default(),
+                settings: Settings::first_run_detected(),
                 unreadable_kept_at: None,
                 write_back: true,
             };
@@ -200,10 +218,7 @@ fn read_settings_from(dir: &Path) -> StartupSettings {
         },
         Err(reason) => {
             log::error!("Could not read settings.json: {reason}");
-            let settings = Settings {
-                language: crate::portable::detect_language().to_string(),
-                ..Settings::default()
-            };
+            let settings = Settings::first_run_detected();
             match keep_unreadable_copy(dir, &path) {
                 Ok(copy) => {
                     log::warn!("Kept the unreadable settings as {}", copy.display());
@@ -350,6 +365,63 @@ mod tests {
         assert_eq!(fs::read_to_string(&kept).unwrap(), contents);
         assert!(loaded.write_back);
         assert_eq!(loaded.settings.profiles.len(), 1);
+        assert_first_run(&loaded.settings);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Settings made from scratch are in the language Windows uses, and the one
+    /// profile is named in that language.
+    fn assert_first_run(settings: &Settings) {
+        let language = crate::portable::detect_language();
+        assert_eq!(settings.language, language);
+        assert_eq!(settings.profiles.len(), 1);
+        assert_eq!(settings.profiles[0].id, "default");
+        assert_eq!(
+            settings.profiles[0].name,
+            crate::profiles::first_profile_name(language)
+        );
+        assert_eq!(settings.active_profile_id, "default");
+    }
+
+    #[test]
+    fn first_run_names_the_profile_in_its_language() {
+        let uk = Settings::first_run("uk");
+        assert_eq!(uk.language, "uk");
+        assert_eq!(uk.profiles.len(), 1);
+        assert_eq!(uk.profiles[0].id, "default");
+        assert_eq!(uk.profiles[0].name, "Мої записи");
+        assert_eq!(uk.active_profile_id, "default");
+
+        let en = Settings::first_run("en");
+        assert_eq!(en.language, "en");
+        assert_eq!(en.profiles.len(), 1);
+        assert_eq!(en.profiles[0].id, "default");
+        assert_eq!(en.profiles[0].name, "My recordings");
+        assert_eq!(en.active_profile_id, "default");
+    }
+
+    #[test]
+    fn missing_file_starts_a_first_run() {
+        let dir = test_dir("first-run");
+        let loaded = read_settings_from(&dir);
+        assert!(loaded.unreadable_kept_at.is_none());
+        assert_first_run(&loaded.settings);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn language_change_keeps_the_profile_name() {
+        let dir = test_dir("language-change");
+        let mut settings = Settings::first_run("uk");
+        settings.language = "en".into();
+        fs::write(
+            dir.join("settings.json"),
+            serde_json::to_string(&settings).unwrap(),
+        )
+        .unwrap();
+        let s = read_settings_from(&dir).settings;
+        assert_eq!(s.language, "en");
+        assert_eq!(s.profiles[0].name, "Мої записи");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -550,7 +622,7 @@ mod tests {
         assert_eq!(settings.version, 6);
         assert_eq!(settings.profiles.len(), 1);
         assert_eq!(settings.active_profile_id, "default");
-        assert_eq!(settings.profiles[0].name, "Default");
+        assert_eq!(settings.profiles[0].name, "My recordings");
     }
 
     #[test]
@@ -751,9 +823,16 @@ mod tests {
         assert_eq!(s.theme, "dark");
         assert!(s.minimize_to_tray_on_focus_loss);
 
-        // Both profiles are there, unchanged, and record WAV as before.
+        // Both profiles are there, unchanged, and record WAV as before. The
+        // "Default" profile of an older version keeps its name.
         assert_eq!(s.profiles.len(), 2);
-        assert_eq!(s.profiles[0], RecordingProfile::default());
+        assert_eq!(
+            s.profiles[0],
+            RecordingProfile {
+                name: "Default".into(),
+                ..RecordingProfile::default()
+            }
+        );
         assert_eq!(
             s.profiles[1],
             RecordingProfile {

@@ -56,8 +56,7 @@ pub fn ensure_dirs() -> anyhow::Result<()> {
 
     let settings_path = base.join("settings.json");
     if !settings_path.exists() {
-        let mut defaults = crate::settings::migrate_settings(crate::settings::Settings::default());
-        defaults.language = detect_language().to_string();
+        let defaults = crate::settings::Settings::first_run(detect_language());
         let json = serde_json::to_string_pretty(&defaults)?;
         crate::settings::write_atomic(&settings_path, &json)?;
         log::info!(

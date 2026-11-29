@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - In Settings, the theme is now chosen from a "Theme" list with Auto (Windows), Light and Dark, like the Language list, instead of three separate buttons. The list is one Tab stop, the screen reader reads its name, the chosen theme and the hint once, and the arrow keys change the theme at once. The choice is saved as before.
 - The Output Folder field of a profile now shows the full path of the folder, for example the `Recordings` folder inside `AudioCaptor-data`, instead of only `Recordings`. You can reach it with Tab and copy it with Ctrl+A and Ctrl+C. The profile keeps the folder as before, so the default folder stays next to the program when you move it.
+- The profile AudioCaptor creates on its first run, or when it could not read its settings, is now called "My recordings" in English and "Мої записи" in Ukrainian, in the language of that first run, instead of "Default". This name is also the album of its Opus, MP3 and FLAC recordings. Profiles you already have, "Default" included, keep their names, and a later change of the interface language does not rename the profile. You can rename it yourself with F2 on the profile list.
 
 ### Fixed
 

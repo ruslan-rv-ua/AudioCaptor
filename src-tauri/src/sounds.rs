@@ -1,5 +1,5 @@
 use crossbeam_channel::{bounded, Sender};
-use rodio::{Decoder, OutputStream, Sink};
+use rodio::{Decoder, DeviceSinkBuilder, Player};
 use std::io::Cursor;
 
 const START_SOUND: &[u8] = include_bytes!("../sounds/start.ogg");
@@ -30,13 +30,15 @@ impl SoundEngine {
         std::thread::Builder::new()
             .name("sound-engine".into())
             .spawn(move || {
-                let (_stream, handle) = match OutputStream::try_default() {
+                let mut sink = match DeviceSinkBuilder::open_default_sink() {
                     Ok(v) => v,
                     Err(e) => {
                         log::error!("Sound engine: failed to open output: {e}");
                         return;
                     }
                 };
+                // rodio prints a line to stderr when the output is dropped.
+                sink.log_on_drop(false);
 
                 while let Ok((kind, done_tx)) = rx.recv() {
                     let data: &[u8] = match kind {
@@ -58,22 +60,13 @@ impl SoundEngine {
                         }
                     };
 
-                    match Sink::try_new(&handle) {
-                        Ok(sink) => {
-                            sink.append(decoder);
-                            if let Some(tx) = done_tx {
-                                sink.sleep_until_end();
-                                let _ = tx.send(());
-                            } else {
-                                sink.detach();
-                            }
-                        }
-                        Err(e) => {
-                            log::warn!("Failed to create audio sink: {e}");
-                            if let Some(tx) = done_tx {
-                                let _ = tx.send(());
-                            }
-                        }
+                    let player = Player::connect_new(sink.mixer());
+                    player.append(decoder);
+                    if let Some(tx) = done_tx {
+                        player.sleep_until_end();
+                        let _ = tx.send(());
+                    } else {
+                        player.detach();
                     }
                 }
             })

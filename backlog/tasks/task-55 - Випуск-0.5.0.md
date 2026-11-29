@@ -4,7 +4,7 @@ title: Випуск 0.5.0
 status: To Do
 assignee: []
 created_date: '2026-11-28T18:29:45Z'
-updated_date: '2026-11-28T23:56:17Z'
+updated_date: '2026-11-29T01:07:53Z'
 labels:
   - release
   - model-sonnet
@@ -20,6 +20,8 @@ dependencies:
   - TASK-60
   - TASK-63
   - TASK-65
+  - TASK-66
+  - TASK-67
 references:
   - DEVELOPMENT.md
   - CHANGELOG.md

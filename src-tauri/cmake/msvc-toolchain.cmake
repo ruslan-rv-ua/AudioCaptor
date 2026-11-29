@@ -15,9 +15,11 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 #    CMAKE_C_FLAGS_<CONFIG> with flags that have no /O option, so the library
 #    would be built unoptimised: libFLAC then adds 700 KB to the exe instead of
 #    170 KB and encodes three times slower. These are CMake's own defaults.
-#    Cargo's `opt-level = "s"` maps to MinSizeRel, other optimised levels to
+#    Cargo's `opt-level = "s"` or `"z"` maps to MinSizeRel, other optimised levels to
 #    Release, or to RelWithDebInfo when the profile keeps debug info: the dev
 #    profile, where Cargo.toml raises opt-level for libflac-sys and opusic-sys.
-set(CMAKE_C_FLAGS_MINSIZEREL "${CMAKE_C_FLAGS_MINSIZEREL} /O1 /Ob1 /DNDEBUG")
+#    MinSizeRel also gets /Gy /Gw: functions and data in their own sections, so
+#    the linker drops what the exe does not use (TASK-69).
+set(CMAKE_C_FLAGS_MINSIZEREL "${CMAKE_C_FLAGS_MINSIZEREL} /O1 /Ob1 /Gy /Gw /DNDEBUG")
 set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} /O2 /Ob2 /DNDEBUG")
 set(CMAKE_C_FLAGS_RELWITHDEBINFO "${CMAKE_C_FLAGS_RELWITHDEBINFO} /O2 /Ob1 /DNDEBUG")

@@ -19,7 +19,15 @@ crate-type = ["lib", "cdylib", "staticlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+# No default features, to keep the exe small (TASK-69): without `dynamic-acl`
+# (Manager::add_capability, unused) and without `compression` (the 160 KB of
+# frontend files are embedded as they are, so no Brotli decoder is linked).
+# `x11` and `dbus` are for Linux only.
+tauri = { version = "2", default-features = false, features = [
+    "wry",
+    "common-controls-v6",
+    "tray-icon",
+] }
 tauri-plugin-log = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
@@ -66,6 +74,11 @@ webview2-com = "0.39"
 # back to check the app's own writer (audio/writer.rs) against another reader.
 hound = "3.5"
 
+# Line tables only, no variable info: dev builds take a quarter less time and
+# half the disk, and panics still name file and line (TASK-69).
+[profile.dev]
+debug = "line-tables-only"
+
 # The C libraries are optimised in dev builds too, so clippy, tests and `just dev`
 # run libFLAC and libopus as the release does: with optimisation and NDEBUG, not
 # with libFLAC's internal asserts. With opt-level 0 the `cmake` crate would build
@@ -80,7 +93,9 @@ opt-level = 2
 panic = "abort"
 codegen-units = 1
 lto = true
-opt-level = "s"
+# "z" rather than "s": 576 KB smaller; Opus, MP3 and FLAC conversion 0-5 %
+# slower (TASK-69). The C libraries get MinSizeRel either way.
+opt-level = "z"
 strip = true
 
 [profile.release-fast]

@@ -84,7 +84,8 @@
                megabytes of free space in the temp folder.
       mp3      A recording in a profile with the format "MP3 - standard": when it stops, NVDA
                says that the conversion to MP3 started and then that it finished, and the
-               recording is an .mp3 file. Then the same with AUDIOCAPTOR_NO_MP3_ENCODER=1, which
+               recording is an .mp3 file with its tags (title, album, artist) as Explorer shows
+               them. Then the same with AUDIOCAPTOR_NO_MP3_ENCODER=1, which
                makes the app act as if Windows had no MP3 encoder (Windows N without the Media
                Feature Pack): the conversion fails at once, yet NVDA says first that the recording
                stopped and the conversion started, then reads how to get the encoder and the end
@@ -92,7 +93,7 @@
       flac     A profile with the format "FLAC (lossless)": in Edit Profile NVDA reads the
                Format list with that value. A recording in the profile: when it stops, NVDA says
                that the conversion to FLAC started and then that it finished, and the recording
-               is a .flac file.
+               is a .flac file with its tags as Explorer shows them.
 
     Exit code: 0 everything passed; 1 a step or an NVDA check failed, or the test copy wrote to
     %LOCALAPPDATA%\com.audiocaptor.app; 2 the test could not run or stopped early (no exe, NVDA
@@ -2099,6 +2100,19 @@ function Format-RecordingFiles($Files) {
     return (@($Files.Keys | Sort-Object | ForEach-Object { '{0} ({1:0.0} MB)' -f $_, ($Files[$_] / 1MB) }) -join ', ')
 }
 
+# The tags of a converted recording as Explorer shows them (TASK-54): the title is the minute the
+# recording started, taken here from its file name, the album the name of the profile, the artist
+# AudioCaptor.
+function Test-RecordingTags([string]$Path, [string]$Album) {
+    $name = Split-Path $Path -Leaf
+    $title = if ($name -match '_(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)-\d\d\.') { "$($Matches[1]) $($Matches[2]):$($Matches[3])" } else { "?" }
+    $item = (New-Object -ComObject Shell.Application).Namespace((Split-Path $Path)).ParseName($name)
+    $shown = foreach ($key in 'System.Title', 'System.Music.AlbumTitle', 'System.Music.Artist') { [string]$item.ExtendedProperty($key) }
+    Add-Check "Explorer shows the title '$title'" ($shown[0] -ceq $title) "it shows '$($shown[0])'"
+    Add-Check "Explorer shows the album '$Album'" ($shown[1] -ceq $Album) "it shows '$($shown[1])'"
+    Add-Check "Explorer shows the artist 'AudioCaptor'" ($shown[2] -ceq 'AudioCaptor') "it shows '$($shown[2])'"
+}
+
 # The WAV files listed in the test copy's conversion queue, in order; none when there is no file.
 function Get-QueuedWavs {
     $queue = Join-Path $DataDir 'conversion-queue.json'
@@ -2293,7 +2307,7 @@ function Invoke-Mp3Scenario {
             Confirm-Focus $UI.Pause
         } -Once $UI.Started -Expect $UI.Pause -Forbid $Unavailable, $PageNoise
 
-        Invoke-Step 'Alt+T stops it: NVDA says that the conversion to MP3 started and that it finished; an MP3 file and no WAV are left' {
+        Invoke-Step 'Alt+T stops it: NVDA says that the conversion to MP3 started and that it finished; an MP3 file with the tags of the recording and no WAV are left' {
             Start-Sleep -Seconds 3
             Send-Keys 'Alt+T'
             $null = Wait-Until "the '$($UI.Start)' button" { Find-ByName $UI.Start }
@@ -2301,8 +2315,15 @@ function Invoke-Mp3Scenario {
             $mp3 = @($files.Keys | Where-Object { $_ -like 'loopback_*.mp3' -and $files[$_] -gt 0 })
             Add-Check 'the recording is an MP3 file now' ($mp3.Count -eq 1)
             if ($mp3.Count -eq 1) {
-                $bytes = [IO.File]::ReadAllBytes((Join-Path $recordings $mp3[0]))
-                Add-Check 'the file starts with an MP3 frame' ($bytes.Length -gt 4 -and $bytes[0] -eq 0xFF -and ($bytes[1] -band 0xE0) -eq 0xE0)
+                $path = Join-Path $recordings $mp3[0]
+                $bytes = [IO.File]::ReadAllBytes($path)
+                # An ID3v2.3 tag (its size in 7 bits a byte after 'ID3', the version and the flags),
+                # then the first MP3 frame.
+                $isTag = $bytes.Length -gt 10 -and [Text.Encoding]::ASCII.GetString($bytes, 0, 3) -ceq 'ID3' -and $bytes[3] -eq 3
+                $frame = if ($isTag) { 10 + (($bytes[6] -shl 21) -bor ($bytes[7] -shl 14) -bor ($bytes[8] -shl 7) -bor $bytes[9]) } else { 0 }
+                Add-Check 'the file starts with an ID3v2.3 tag' $isTag
+                Add-Check 'an MP3 frame follows the tag' ($isTag -and $bytes.Length -gt $frame + 1 -and $bytes[$frame] -eq 0xFF -and ($bytes[$frame + 1] -band 0xE0) -eq 0xE0)
+                Test-RecordingTags $path $Profiles.System
             }
             $other = @($files.Keys | Where-Object { $_ -notlike '*.mp3' })
             Add-Check 'no WAV file and no temporary file is left' ($other.Count -eq 0) ($other -join ', ')
@@ -2385,7 +2406,7 @@ function Invoke-FlacScenario {
             Confirm-Focus $UI.Pause
         } -Once $UI.Started -Expect $UI.Pause -Forbid $Unavailable, $PageNoise
 
-        Invoke-Step 'Alt+T stops it: NVDA says that the conversion to FLAC started and that it finished; a FLAC file and no WAV are left' {
+        Invoke-Step 'Alt+T stops it: NVDA says that the conversion to FLAC started and that it finished; a FLAC file with the tags of the recording and no WAV are left' {
             Start-Sleep -Seconds 3
             Send-Keys 'Alt+T'
             $null = Wait-Until "the '$($UI.Start)' button" { Find-ByName $UI.Start }
@@ -2393,8 +2414,10 @@ function Invoke-FlacScenario {
             $flac = @($files.Keys | Where-Object { $_ -like 'loopback_*.flac' -and $files[$_] -gt 0 })
             Add-Check 'the recording is a FLAC file now' ($flac.Count -eq 1)
             if ($flac.Count -eq 1) {
-                $bytes = [IO.File]::ReadAllBytes((Join-Path $recordings $flac[0]))
+                $path = Join-Path $recordings $flac[0]
+                $bytes = [IO.File]::ReadAllBytes($path)
                 Add-Check 'the file starts with the FLAC marker' ($bytes.Length -gt 4 -and [Text.Encoding]::ASCII.GetString($bytes, 0, 4) -ceq 'fLaC')
+                Test-RecordingTags $path $Profiles.System
             }
             $other = @($files.Keys | Where-Object { $_ -notlike '*.flac' })
             Add-Check 'no WAV file and no temporary file is left' ($other.Count -eq 0) ($other -join ', ')

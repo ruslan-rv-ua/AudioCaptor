@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-11-29
+
 ### Added
 
 - An "Open recordings folder (Alt+O)" button in the main window, next to Minimize to tray. The button and Alt+O open the recordings folder of the active profile in Explorer, as the tray menu does, also while recording; the folder is created if it is not there yet. In the Tab order the button comes right after Minimize to tray.
@@ -144,6 +146,7 @@ Initial release.
 - Settings migration (v1 → v2 → v3 → v4 → v5)
 - Scoop package manifest in [ruslan-rv-ua/scoop-bucket](https://github.com/ruslan-rv-ua/scoop-bucket)
 
+[0.5.0]: https://github.com/ruslan-rv-ua/AudioCaptor/releases/tag/v0.5.0
 [0.4.2]: https://github.com/ruslan-rv-ua/AudioCaptor/releases/tag/v0.4.2
 [0.4.1]: https://github.com/ruslan-rv-ua/AudioCaptor/releases/tag/v0.4.1
 [0.4.0]: https://github.com/ruslan-rv-ua/AudioCaptor/releases/tag/v0.4.0

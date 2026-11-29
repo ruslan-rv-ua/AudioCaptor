@@ -15,6 +15,8 @@ pub struct AppState {
     /// The format of the profile the running recording was started with: what
     /// its WAV files are converted to once it stops.
     pub recording_format: OutputFormat,
+    /// The tags of each WAV file of the running recording, by its path.
+    pub recording_tags: Vec<(std::path::PathBuf, crate::convert::tags::Tags)>,
     pub recording_start_time: Option<std::time::Instant>,
     pub paused_duration: std::time::Duration,
     pub pause_start_time: Option<std::time::Instant>,
@@ -46,6 +48,7 @@ impl Default for AppState {
             loopback_volume: 0.5,
             output_mode: OutputMode::Mix,
             recording_format: OutputFormat::Wav,
+            recording_tags: Vec::new(),
             recording_start_time: None,
             paused_duration: std::time::Duration::ZERO,
             pause_start_time: None,

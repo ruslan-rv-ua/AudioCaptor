@@ -5,8 +5,9 @@
 //! The encoder takes 16-bit PCM, mono or stereo, at the rates of MPEG-1 (32,
 //! 44.1 and 48 kHz), MPEG-2 (16, 22.05 and 24 kHz) and MPEG-2.5 (8, 11.025 and
 //! 12 kHz), so every rate of a profile is encoded as it is. It writes bare
-//! frames at a constant bitrate (no ID3 tag, no Xing or Info header), and which
-//! bitrates it offers depends on the rate and the channels (`offered_kbps`).
+//! frames at a constant bitrate (no Xing or Info header), and which bitrates
+//! it offers depends on the rate and the channels (`offered_kbps`). The app
+//! puts the ID3 tag of the recording in front of them (`Tags::id3v2`).
 //!
 //! Windows N editions have no encoder until the Media Feature Pack is
 //! installed; a conversion then fails with `ConvertError::NoEncoder`.
@@ -216,6 +217,7 @@ impl Codec for Mp3Codec {
         let session = Session::start()?;
         let mut encoder = open_encoder(&session, job.sample_rate, settings)?;
         let mut file = BufWriter::new(File::create(output)?);
+        file.write_all(&job.tags.id3v2())?;
         let mut sink = |bytes: &[u8]| file.write_all(bytes);
 
         let wav_channels = usize::from(job.channels);
@@ -264,7 +266,17 @@ impl Codec for Mp3Codec {
         };
         let file = File::open(output)?;
         let size = file.metadata()?.len();
-        let frames = count_frames(BufReader::new(file), size, &expected, control)?;
+        let mut reader = BufReader::new(file);
+        // The file starts with the tag the encoding wrote, then the frames.
+        let tag = job.tags.id3v2();
+        let mut found = vec![0u8; tag.len()];
+        if reader.read_exact(&mut found).is_err() || found != tag {
+            return Err(ConvertError::failed(
+                "the MP3 file does not start with the tag of the recording",
+            ));
+        }
+        let size = size - tag.len() as u64;
+        let frames = count_frames(reader, size, &expected, control)?;
         check_length(frames * mpeg.samples_per_frame(), job.frames)
     }
 }
@@ -481,6 +493,7 @@ fn check_length(samples: u64, recorded: u64) -> Result<(), ConvertError> {
 mod tests {
     use super::*;
     use crate::audio::types::OutputFormat;
+    use crate::convert::tags::{read_id3v2, test_tags, Tags};
     use crate::convert::test_util::{free_run, rf64_recording, test_dir, tone_wav};
     use crate::convert::{convert_file, temp_path};
     use std::path::PathBuf;
@@ -566,7 +579,7 @@ mod tests {
             bytes.extend_from_slice(data);
             Ok(())
         };
-        for chunk in std::fs::read(path).unwrap().chunks(4096) {
+        for chunk in std::fs::read(path).unwrap()[tag_len()..].chunks(4096) {
             transform.push(chunk, None, &mut sink).unwrap();
         }
         transform.finish(&mut sink).unwrap();
@@ -588,11 +601,16 @@ mod tests {
             .collect()
     }
 
+    /// Bytes in the tag of the test jobs.
+    fn tag_len() -> usize {
+        test_tags().id3v2().len()
+    }
+
     /// The frames of an MP3 file, read as the check reads them.
     fn frames_in(path: &Path) -> Vec<FrameHeader> {
         let bytes = std::fs::read(path).unwrap();
         let mut frames = Vec::new();
-        let mut at = 0;
+        let mut at = tag_len();
         while at < bytes.len() {
             let header =
                 FrameHeader::parse(bytes[at..at + 4].try_into().unwrap()).expect("a frame");
@@ -650,7 +668,16 @@ mod tests {
             sample_rate,
             channels,
             format: OutputFormat::Mp3Standard,
+            tags: test_tags(),
         }
+    }
+
+    /// The tag of the test jobs followed by `frames`: a file as the encoding
+    /// writes it.
+    fn tagged(frames: &[u8]) -> Vec<u8> {
+        let mut bytes = test_tags().id3v2();
+        bytes.extend_from_slice(frames);
+        bytes
     }
 
     #[test]
@@ -745,7 +772,8 @@ mod tests {
         let codec = Mp3Codec::new(Variant::Standard);
         let (cancel, report) = free_run();
         let control = Control::new(cancel, report);
-        let good = fake_frames(header(Mpeg::V1, 48_000, 128, false), 10);
+        let frames = fake_frames(header(Mpeg::V1, 48_000, 128, false), 10);
+        let good = tagged(&frames);
         // Ten frames hold 11520 samples: a recording of 7488 to 10368 frames.
         let job = job_for(&path, 9000, 48_000, 2);
         std::fs::write(&path, &good).unwrap();
@@ -755,9 +783,18 @@ mod tests {
             ("cut inside a frame", good[..good.len() - 100].to_vec()),
             ("empty", Vec::new()),
         ];
-        let mut tagged = b"ID3\x04\0\0\0\0\0\0".to_vec();
-        tagged.extend_from_slice(&good);
-        bad.push(("a tag in front", tagged));
+        bad.push(("no tag", frames.clone()));
+        let mut other_tag = b"ID3\x04\0\0\0\0\0\0".to_vec();
+        other_tag.extend_from_slice(&frames);
+        bad.push(("another tag", other_tag));
+        let other_title = Tags {
+            title: "2026-11-28 14:06".into(),
+            ..test_tags()
+        };
+        let mut wrong = other_title.id3v2();
+        wrong.extend_from_slice(&frames);
+        bad.push(("the tag of another recording", wrong));
+        bad.push(("only the tag", test_tags().id3v2()));
         let mut trailing = good.clone();
         trailing.extend_from_slice(b"TAG");
         bad.push(("bytes after the last frame", trailing));
@@ -789,7 +826,11 @@ mod tests {
         let (cancel, report) = free_run();
         let control = Control::new(cancel, report);
         // Ten MPEG-2 frames at 16 kHz: 5760 samples per channel.
-        std::fs::write(&path, fake_frames(header(Mpeg::V2, 16_000, 48, true), 10)).unwrap();
+        std::fs::write(
+            &path,
+            tagged(&fake_frames(header(Mpeg::V2, 16_000, 48, true), 10)),
+        )
+        .unwrap();
         for (frames, fits) in [
             (5760 - 4032 - 1, false),
             (5760 - 4032, true),
@@ -913,7 +954,7 @@ mod tests {
                 // A player that works the length out from the size and the
                 // bitrate (the file has no header with the length) gets the
                 // length of the frames: padding makes the bitrate exact.
-                let bytes = std::fs::metadata(&output).unwrap().len();
+                let bytes = std::fs::metadata(&output).unwrap().len() - tag_len() as u64;
                 let by_bitrate = bytes as f64 * 8.0 / f64::from(expected.kbps * 1000);
                 let length = samples as f64 / f64::from(rate);
                 assert!(
@@ -951,6 +992,35 @@ mod tests {
                 assert!((hz - 1000.0).abs() < 10.0, "{what}: {hz} Hz");
             }
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_file_starts_with_the_tags_of_the_job() {
+        if !have_encoder() {
+            return;
+        }
+        let dir = test_dir("mp3-tags");
+        let job = tone_wav(
+            &dir.join("mix.wav"),
+            48_000,
+            2,
+            0.5,
+            0.0,
+            (440.0, 440.0),
+            OutputFormat::Mp3Standard,
+        );
+        let bytes = std::fs::read(encode(&job, Variant::Standard)).unwrap();
+        let frames: Vec<(String, String)> = read_id3v2(&bytes);
+        let expected = [
+            ("TIT2", "2026-11-28 14:05"),
+            ("TALB", "Лекції «Ї»"),
+            ("TPE1", "AudioCaptor"),
+        ]
+        .map(|(id, value)| (id.to_string(), value.to_string()));
+        assert_eq!(frames, expected);
+        // The first frame follows the tag at once.
+        assert!(FrameHeader::parse(bytes[tag_len()..tag_len() + 4].try_into().unwrap()).is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

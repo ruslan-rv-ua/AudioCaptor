@@ -107,7 +107,10 @@ fn start_recording_inner(
         .cloned()
         .unwrap_or_default();
 
-    let timestamp = local_timestamp();
+    // SAFETY: GetLocalTime takes no arguments and only fills the struct it returns.
+    let now = unsafe { GetLocalTime() };
+    let timestamp = format_timestamp(&now);
+    let started = tag_time(&now);
     let base_dir = portable::data_dir().map_err(|e| e.to_string())?;
     let output_dir = full_folder_path(&base_dir, &profile.output_folder);
     std::fs::create_dir_all(&output_dir).map_err(|e| e.to_string())?;
@@ -144,76 +147,29 @@ fn start_recording_inner(
     // Determine output channels (stereo)
     let channels = 2u16;
 
-    // Create WAV writer(s) based on mode
-    let (writer, secondary_writer): (
-        Box<dyn audio::writer::OutputWriter>,
-        Option<Box<dyn audio::writer::OutputWriter>>,
-    ) = match mode {
-        OutputMode::MixPlusMicrophone => {
-            let mix_path = output_dir.join(format!("{}_{}.wav", profile.mix_filename, timestamp));
-            let mic_path = output_dir.join(format!("{}_{}.wav", profile.mic_filename, timestamp));
-            let w1 = Box::new(
-                WavOutputWriter::new(mix_path, sample_rate, channels).map_err(|e| e.to_string())?,
-            );
-            let w2 = Box::new(
-                WavOutputWriter::new(mic_path, sample_rate, channels).map_err(|e| e.to_string())?,
-            );
-            (w1, Some(w2))
-        }
-        OutputMode::MixPlusLoopback => {
-            let mix_path = output_dir.join(format!("{}_{}.wav", profile.mix_filename, timestamp));
-            let loop_path =
-                output_dir.join(format!("{}_{}.wav", profile.loopback_filename, timestamp));
-            let w1 = Box::new(
-                WavOutputWriter::new(mix_path, sample_rate, channels).map_err(|e| e.to_string())?,
-            );
-            let w2 = Box::new(
-                WavOutputWriter::new(loop_path, sample_rate, channels)
-                    .map_err(|e| e.to_string())?,
-            );
-            (w1, Some(w2))
-        }
-        OutputMode::Microphone => {
-            let path = output_dir.join(format!("{}_{}.wav", profile.mic_filename, timestamp));
-            (
-                Box::new(
-                    WavOutputWriter::new(path, sample_rate, channels).map_err(|e| e.to_string())?,
-                ),
-                None,
-            )
-        }
-        OutputMode::Loopback => {
-            let path = output_dir.join(format!("{}_{}.wav", profile.loopback_filename, timestamp));
-            (
-                Box::new(
-                    WavOutputWriter::new(path, sample_rate, channels).map_err(|e| e.to_string())?,
-                ),
-                None,
-            )
-        }
-        OutputMode::Mix => {
-            let path = output_dir.join(format!("{}_{}.wav", profile.mix_filename, timestamp));
-            (
-                Box::new(
-                    WavOutputWriter::new(path, sample_rate, channels).map_err(|e| e.to_string())?,
-                ),
-                None,
-            )
-        }
-        OutputMode::SeparateFiles => {
-            let mic_path = output_dir.join(format!("{}_{}.wav", profile.mic_filename, timestamp));
-            let loop_path =
-                output_dir.join(format!("{}_{}.wav", profile.loopback_filename, timestamp));
-            let w1 = Box::new(
-                WavOutputWriter::new(mic_path, sample_rate, channels).map_err(|e| e.to_string())?,
-            );
-            let w2 = Box::new(
-                WavOutputWriter::new(loop_path, sample_rate, channels)
-                    .map_err(|e| e.to_string())?,
-            );
-            (w1, Some(w2))
-        }
+    // The WAV file(s) of the mode: their names start with the names the
+    // profile gives them.
+    let (first, second) = file_names(&mode, &profile);
+    let path_of = |name: &str| output_dir.join(format!("{name}_{timestamp}.wav"));
+    let open = |name: &str| -> Result<Box<dyn audio::writer::OutputWriter>, String> {
+        Ok(Box::new(
+            WavOutputWriter::new(path_of(name), sample_rate, channels)
+                .map_err(|e| e.to_string())?,
+        ))
     };
+    let writer = open(first)?;
+    let secondary_writer = second.map(open).transpose()?;
+    // What each file is tagged with once it is converted (TASK-54).
+    let recording_tags: Vec<_> = std::iter::once(first)
+        .chain(second)
+        .map(|name| {
+            let label = second.is_some().then_some(name);
+            (
+                path_of(name),
+                convert::tags::Tags::new(&profile.name, &started, label),
+            )
+        })
+        .collect();
 
     // Create command channel
     let (tx, rx) = crossbeam_channel::bounded::<AudioCommand>(32);
@@ -262,6 +218,7 @@ fn start_recording_inner(
     s.pause_start_time = None;
     s.output_mode = mode;
     s.recording_format = profile.format();
+    s.recording_tags = recording_tags;
     s.recording_mic_id = mic_id.clone();
     s.recording_loopback_id = loopback_id.clone();
     s.mic_capture = mic_handle;
@@ -291,12 +248,34 @@ fn start_recording_inner(
     Ok(())
 }
 
-/// The current local date and time for recording file names,
-/// e.g. `2026-11-25_14-03-09`.
-fn local_timestamp() -> String {
-    // SAFETY: GetLocalTime takes no arguments and only fills the struct it returns.
-    let now = unsafe { GetLocalTime() };
-    format_timestamp(&now)
+/// The names a profile gives the files of a mode: the first file's and, in a
+/// mode that writes two, the second's.
+fn file_names<'a>(
+    mode: &OutputMode,
+    profile: &'a profiles::RecordingProfile,
+) -> (&'a str, Option<&'a str>) {
+    let (mic, loopback, mix) = (
+        profile.mic_filename.as_str(),
+        profile.loopback_filename.as_str(),
+        profile.mix_filename.as_str(),
+    );
+    match mode {
+        OutputMode::MixPlusMicrophone => (mix, Some(mic)),
+        OutputMode::MixPlusLoopback => (mix, Some(loopback)),
+        OutputMode::SeparateFiles => (mic, Some(loopback)),
+        OutputMode::Microphone => (mic, None),
+        OutputMode::Loopback => (loopback, None),
+        OutputMode::Mix => (mix, None),
+    }
+}
+
+/// Formats a date and time as `YYYY-MM-DD hh:mm`, the title tag of a
+/// converted recording.
+fn tag_time(t: &SYSTEMTIME) -> String {
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute
+    )
 }
 
 /// Formats a date and time as `YYYY-MM-DD_hh-mm-ss` (strftime
@@ -391,7 +370,7 @@ fn stop_and_convert(app: &tauri::AppHandle, state: &SharedState) -> Result<Queue
         Some(queue) => queue.enqueue(
             files
                 .into_iter()
-                .map(|file| convert::Job::new(file, format)),
+                .map(|(file, tags)| convert::Job::new(file, format, tags)),
         ),
         None => Queued::default(),
     };
@@ -407,11 +386,14 @@ fn stop_and_convert(app: &tauri::AppHandle, state: &SharedState) -> Result<Queue
     Ok(queued)
 }
 
-/// Stops the recording and returns the files it wrote, with the format the
-/// profile wants them in.
-fn stop_recording_inner(state: &SharedState) -> Result<(Vec<RecordedFile>, OutputFormat), String> {
+/// A file the recording wrote, with what it is tagged with once converted.
+type TaggedFile = (RecordedFile, convert::tags::Tags);
+
+/// Stops the recording and returns the files it wrote with their tags, and
+/// the format the profile wants them in.
+fn stop_recording_inner(state: &SharedState) -> Result<(Vec<TaggedFile>, OutputFormat), String> {
     // Extract handles and reset state under the lock
-    let (mic_handle, loopback_handle, mixer_handle, command_tx, format) = {
+    let (mic_handle, loopback_handle, mixer_handle, command_tx, format, mut tags) = {
         let mut s = state.lock().map_err(|e| e.to_string())?;
         if s.recording_state == RecordingState::Idle {
             return Err("Not recording".into());
@@ -439,6 +421,7 @@ fn stop_recording_inner(state: &SharedState) -> Result<(Vec<RecordedFile>, Outpu
             s.mixer.take(),
             s.command_tx.take(),
             std::mem::take(&mut s.recording_format),
+            std::mem::take(&mut s.recording_tags),
         )
     }; // lock released here
 
@@ -456,6 +439,14 @@ fn stop_recording_inner(state: &SharedState) -> Result<(Vec<RecordedFile>, Outpu
     }
     // The mixer finishes the WAV files before it returns them.
     let files = mixer_handle.map(|mut h| h.stop()).unwrap_or_default();
+    let files = files
+        .into_iter()
+        .map(|file| {
+            let at = tags.iter().position(|(path, _)| *path == file.path);
+            let file_tags = at.map(|at| tags.swap_remove(at).1).unwrap_or_default();
+            (file, file_tags)
+        })
+        .collect();
 
     log::info!("Recording stopped");
     Ok((files, format))
@@ -949,6 +940,43 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(format_timestamp(&late), "2026-12-31_23-59-59");
+    }
+
+    #[test]
+    fn tag_time_is_the_minute_the_recording_started() {
+        let t = SYSTEMTIME {
+            wYear: 2026,
+            wMonth: 11,
+            wDay: 8,
+            wHour: 4,
+            wMinute: 5,
+            wSecond: 59,
+            ..Default::default()
+        };
+        assert_eq!(tag_time(&t), "2026-11-08 04:05");
+    }
+
+    #[test]
+    fn modes_name_their_files_as_the_profile_says() {
+        let profile = profiles::RecordingProfile {
+            mic_filename: "голос".into(),
+            loopback_filename: "система".into(),
+            mix_filename: "суміш".into(),
+            ..Default::default()
+        };
+        let names = |mode| file_names(&mode, &profile);
+        assert_eq!(names(OutputMode::Mix), ("суміш", None));
+        assert_eq!(names(OutputMode::Microphone), ("голос", None));
+        assert_eq!(names(OutputMode::Loopback), ("система", None));
+        assert_eq!(
+            names(OutputMode::MixPlusMicrophone),
+            ("суміш", Some("голос"))
+        );
+        assert_eq!(
+            names(OutputMode::MixPlusLoopback),
+            ("суміш", Some("система"))
+        );
+        assert_eq!(names(OutputMode::SeparateFiles), ("голос", Some("система")));
     }
 
     #[test]

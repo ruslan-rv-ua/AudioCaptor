@@ -229,10 +229,12 @@ unsafe extern "C" fn tell_output(
     }
 }
 
-/// A libFLAC encoder at work, with the seek table it fills in and the file it
-/// writes. Dropping it frees all three, finished or not.
+/// A libFLAC encoder at work, with the metadata blocks it writes and the file
+/// it writes to. Dropping it frees them all, finished or not.
 struct Encoding {
     encoder: *mut flac::FLAC__StreamEncoder,
+    /// The recording's tags as Vorbis comments. It must outlive the encoder.
+    comments: *mut flac::FLAC__StreamMetadata,
     /// A seek table with a point every `SEEK_POINT_SECONDS`; the encoder fills
     /// in where in the file each point is. It must outlive the encoder.
     table: *mut flac::FLAC__StreamMetadata,
@@ -245,9 +247,10 @@ struct Encoding {
 impl Encoding {
     fn start(job: &Job, file: File) -> Result<Self, ConvertError> {
         // SAFETY: plain constructors; they return null when memory runs out.
-        let (encoder, table) = unsafe {
+        let (encoder, comments, table) = unsafe {
             (
                 flac::FLAC__stream_encoder_new(),
+                flac::FLAC__metadata_object_new(flac::FLAC__METADATA_TYPE_VORBIS_COMMENT),
                 flac::FLAC__metadata_object_new(flac::FLAC__METADATA_TYPE_SEEKTABLE),
             )
         };
@@ -255,27 +258,37 @@ impl Encoding {
             file: BufWriter::with_capacity(1 << 16, file),
             error: None,
         }));
-        // From here on `Drop` frees all three, whatever fails below.
+        // From here on `Drop` frees them all, whatever fails below.
         let encoding = Self {
             encoder,
+            comments,
             table,
             output,
             channels: usize::from(job.channels),
         };
-        if encoder.is_null() || table.is_null() {
+        if encoder.is_null() || comments.is_null() || table.is_null() {
             return Err(ConvertError::failed("no memory for the FLAC encoder"));
         }
 
-        // SAFETY: the encoder and the table are live, and the encoder is not
+        // SAFETY: the encoder and the blocks are live, and the encoder is not
         // started yet, which is when it takes settings. It copies the list of
-        // metadata blocks, so `blocks` may go once the call returns.
+        // metadata blocks, so `blocks` may go once the call returns. Each
+        // comment is copied into the block (`copy` 1), so `comment` may go too.
         let accepted = unsafe {
-            let mut ok =
-                flac::FLAC__metadata_object_seektable_template_append_spaced_points_by_samples(
-                    table,
-                    job.sample_rate.saturating_mul(SEEK_POINT_SECONDS),
-                    job.frames,
-                ) != 0;
+            let mut ok = true;
+            for comment in job.tags.vorbis_comments() {
+                let entry = flac::FLAC__StreamMetadata_VorbisComment_Entry {
+                    length: comment.len() as u32,
+                    entry: comment.as_ptr().cast_mut(),
+                };
+                ok &= flac::FLAC__metadata_object_vorbiscomment_append_comment(comments, entry, 1)
+                    != 0;
+            }
+            ok &= flac::FLAC__metadata_object_seektable_template_append_spaced_points_by_samples(
+                table,
+                job.sample_rate.saturating_mul(SEEK_POINT_SECONDS),
+                job.frames,
+            ) != 0;
             ok &= flac::FLAC__metadata_object_seektable_template_sort(table, 1) != 0;
             // The conversion checks the file itself, against the WAV.
             ok &= flac::FLAC__stream_encoder_set_verify(encoder, 0) != 0;
@@ -285,8 +298,12 @@ impl Encoding {
             ok &= flac::FLAC__stream_encoder_set_bits_per_sample(encoder, BITS_PER_SAMPLE) != 0;
             ok &= flac::FLAC__stream_encoder_set_sample_rate(encoder, job.sample_rate) != 0;
             ok &= flac::FLAC__stream_encoder_set_total_samples_estimate(encoder, job.frames) != 0;
-            let mut blocks = [table];
-            ok &= flac::FLAC__stream_encoder_set_metadata(encoder, blocks.as_mut_ptr(), 1) != 0;
+            let mut blocks = [comments, table];
+            ok &= flac::FLAC__stream_encoder_set_metadata(
+                encoder,
+                blocks.as_mut_ptr(),
+                blocks.len() as u32,
+            ) != 0;
             ok
         };
         if !accepted {
@@ -374,6 +391,9 @@ impl Drop for Encoding {
         unsafe {
             if !self.encoder.is_null() {
                 flac::FLAC__stream_encoder_delete(self.encoder);
+            }
+            if !self.comments.is_null() {
+                flac::FLAC__metadata_object_delete(self.comments);
             }
             if !self.table.is_null() {
                 flac::FLAC__metadata_object_delete(self.table);
@@ -619,6 +639,7 @@ fn decode_file(path: &Path, sink: &mut Sink) -> Result<StreamInfo, ConvertError>
 mod tests {
     use super::*;
     use crate::audio::types::OutputFormat;
+    use crate::convert::tags::test_tags;
     use crate::convert::test_util::{free_run, rf64_recording, test_dir, tone_wav};
     use crate::convert::{convert_file, temp_path};
     use std::path::PathBuf;
@@ -660,6 +681,7 @@ mod tests {
             sample_rate,
             channels,
             format: OutputFormat::Flac,
+            tags: test_tags(),
         }
     }
 
@@ -818,6 +840,35 @@ mod tests {
         assert_eq!(points[0].1, 0, "the first block starts the sound");
         assert!(points[0].1 < points[1].1 && points[1].1 < points[2].1);
         assert!(points.iter().all(|point| point.2 == 4096));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_carries_the_tags_of_the_job_as_vorbis_comments() {
+        let dir = test_dir("flac-tags");
+        let job = mixed_wav(&dir.join("a.wav"), 48_000, 2, 10_000);
+        let bytes = std::fs::read(encode(&job)).unwrap();
+        let block = metadata_blocks(&bytes)
+            .into_iter()
+            .find(|(kind, _)| *kind == 4)
+            .expect("a Vorbis comment block")
+            .1;
+        // Little-endian lengths, as in Ogg: the vendor, then the comments.
+        let number = |at: usize| u32::from_le_bytes(block[at..at + 4].try_into().unwrap()) as usize;
+        let vendor = number(0);
+        assert!(block[4..4 + vendor].starts_with(b"reference libFLAC"));
+        let mut at = 4 + vendor;
+        let count = number(at);
+        at += 4;
+        let mut comments = Vec::new();
+        for _ in 0..count {
+            let len = number(at);
+            comments.push(String::from_utf8(block[at + 4..at + 4 + len].to_vec()).unwrap());
+            at += 4 + len;
+        }
+        assert_eq!(at, block.len());
+        assert_eq!(comments, test_tags().vorbis_comments());
+        assert_eq!(comments[1], "ALBUM=Лекції «Ї»");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

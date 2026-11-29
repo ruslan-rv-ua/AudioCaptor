@@ -6,18 +6,21 @@
 //! sample), then it gets its final name and the WAV is deleted.
 //! If a step fails, the temporary file is removed and the WAV stays. A format
 //! adds only its `Codec`; `queue` runs the conversions one file at a time.
+//! Each codec writes the job's `tags` into the file.
 
 pub mod flac;
 pub mod media_foundation;
 pub mod mp3;
 pub mod ogg_opus;
 pub mod queue;
+pub mod tags;
 pub mod wav;
 
 use crate::audio::types::OutputFormat;
 use crate::audio::writer::RecordedFile;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use tags::Tags;
 
 /// One WAV file to convert.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,16 +32,19 @@ pub struct Job {
     pub sample_rate: u32,
     pub channels: u16,
     pub format: OutputFormat,
+    /// What the compressed file is tagged with.
+    pub tags: Tags,
 }
 
 impl Job {
-    pub fn new(file: RecordedFile, format: OutputFormat) -> Self {
+    pub fn new(file: RecordedFile, format: OutputFormat, tags: Tags) -> Self {
         Self {
             wav: file.path,
             frames: file.frames,
             sample_rate: file.sample_rate,
             channels: file.channels,
             format,
+            tags,
         }
     }
 
@@ -274,6 +280,7 @@ pub(crate) mod test_util {
             sample_rate,
             channels,
             format,
+            tags: super::tags::test_tags(),
         }
     }
 
@@ -319,7 +326,7 @@ pub(crate) mod test_util {
             .iter()
             .map(|&pair| i16::from_le_bytes(pair))
             .collect();
-        (Job::new(recorded, format), stored)
+        (Job::new(recorded, format, super::tags::test_tags()), stored)
     }
 
     /// A control that never cancels and ignores progress.

@@ -2,6 +2,7 @@
 //! through the `ogg` crate, the layout of RFC 7845. The encoder settings and the
 //! two variants are those of decision-8.
 
+use super::tags::Tags;
 use super::wav::WavPcm;
 use super::{Codec, Control, ConvertError, Job};
 use ogg::{PacketReader, PacketWriteEndInfo, PacketWriter};
@@ -135,7 +136,7 @@ impl Codec for OpusCodec {
             PacketWriteEndInfo::EndPage,
             0,
         )?;
-        stream.write_packet(opus_tags(), serial, PacketWriteEndInfo::EndPage, 0)?;
+        stream.write_packet(opus_tags(&job.tags), serial, PacketWriteEndInfo::EndPage, 0)?;
 
         let mut pcm = vec![0.0f32; frame * channels];
         let mut packet = vec![0u8; MAX_PACKET_BYTES];
@@ -197,17 +198,21 @@ fn opus_head(channels: usize, pre_skip: u16, input_rate: u32) -> Vec<u8> {
     head
 }
 
-/// The comment header: the encoder library and the program that wrote the file.
-fn opus_tags() -> Vec<u8> {
+/// The comment header: the encoder library, the program that wrote the file
+/// and the recording's tags.
+fn opus_tags(tags: &Tags) -> Vec<u8> {
     let vendor = opus::version();
     let encoder = concat!("ENCODER=AudioCaptor ", env!("CARGO_PKG_VERSION"));
-    let mut tags = b"OpusTags".to_vec();
-    tags.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
-    tags.extend_from_slice(vendor.as_bytes());
-    tags.extend_from_slice(&1u32.to_le_bytes());
-    tags.extend_from_slice(&(encoder.len() as u32).to_le_bytes());
-    tags.extend_from_slice(encoder.as_bytes());
-    tags
+    let comments = tags.vorbis_comments();
+    let mut packet = b"OpusTags".to_vec();
+    packet.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
+    packet.extend_from_slice(vendor.as_bytes());
+    packet.extend_from_slice(&(1 + comments.len() as u32).to_le_bytes());
+    for comment in std::iter::once(encoder).chain(comments.iter().map(String::as_str)) {
+        packet.extend_from_slice(&(comment.len() as u32).to_le_bytes());
+        packet.extend_from_slice(comment.as_bytes());
+    }
+    packet
 }
 
 /// The number that marks the pages of one stream. A file holds one stream, so
@@ -508,6 +513,7 @@ fn decode_file(
 mod tests {
     use super::*;
     use crate::audio::types::OutputFormat;
+    use crate::convert::tags::test_tags;
     use crate::convert::test_util::{free_run, rf64_recording, test_dir, tone_wav};
     use std::path::PathBuf;
 
@@ -838,17 +844,60 @@ mod tests {
         );
         assert_eq!(&head[16..], [0, 0, 0]);
 
-        let tags = opus_tags();
+        let comments = comments_of(&opus_tags(&test_tags()));
+        assert_eq!(comments.len(), 4, "{comments:?}");
+        assert!(
+            comments[0].starts_with("ENCODER=AudioCaptor "),
+            "{comments:?}"
+        );
+        assert_eq!(comments[1..], test_tags().vorbis_comments());
+    }
+
+    /// The comments of an `OpusTags` packet; the vendor must be libopus.
+    fn comments_of(tags: &[u8]) -> Vec<String> {
         assert_eq!(&tags[..8], b"OpusTags");
-        let vendor_len = u32::from_le_bytes([tags[8], tags[9], tags[10], tags[11]]) as usize;
+        let number = |at: usize| u32::from_le_bytes(tags[at..at + 4].try_into().unwrap()) as usize;
+        let vendor_len = number(8);
         let vendor = std::str::from_utf8(&tags[12..12 + vendor_len]).unwrap();
         assert!(vendor.starts_with("libopus"), "{vendor}");
-        let rest = &tags[12 + vendor_len..];
-        assert_eq!(u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]), 1);
-        let comment_len = u32::from_le_bytes([rest[4], rest[5], rest[6], rest[7]]) as usize;
-        assert_eq!(rest.len(), 8 + comment_len);
-        let comment = std::str::from_utf8(&rest[8..]).unwrap();
-        assert!(comment.starts_with("ENCODER=AudioCaptor "), "{comment}");
+        let mut at = 12 + vendor_len;
+        let count = number(at);
+        at += 4;
+        let mut comments = Vec::new();
+        for _ in 0..count {
+            let len = number(at);
+            comments.push(String::from_utf8(tags[at + 4..at + 4 + len].to_vec()).unwrap());
+            at += 4 + len;
+        }
+        assert_eq!(at, tags.len());
+        comments
+    }
+
+    #[test]
+    fn the_file_carries_the_tags_of_the_job() {
+        let dir = test_dir("opus-tags");
+        let job = tone_wav(
+            &dir.join("mix.wav"),
+            48_000,
+            2,
+            0.5,
+            0.0,
+            (440.0, 440.0),
+            OutputFormat::OpusSpeech,
+        );
+        let output = encode(&job, Variant::Speech);
+        let mut stream = PacketReader::new(BufReader::new(File::open(&output).unwrap()));
+        stream.read_packet_expected().unwrap();
+        let comments = comments_of(&stream.read_packet_expected().unwrap().data);
+        assert_eq!(
+            comments[1..],
+            [
+                "TITLE=2026-11-28 14:05",
+                "ALBUM=Лекції «Ї»",
+                "ARTIST=AudioCaptor"
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

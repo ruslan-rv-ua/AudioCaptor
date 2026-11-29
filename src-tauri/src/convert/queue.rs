@@ -5,6 +5,7 @@
 //! the app closes (the file being converted included) is converted the next
 //! time the app starts.
 
+use super::tags::Tags;
 use super::{codec_for, convert_file, Codec, Control, ConvertError, Job};
 use crate::audio::types::OutputFormat;
 use std::collections::VecDeque;
@@ -418,6 +419,10 @@ struct StoredJob {
     channels: u16,
     /// The id of the `OutputFormat`.
     format: String,
+    /// Missing in the queue file of a version before 0.5.0: the file then gets
+    /// only the artist.
+    #[serde(default)]
+    tags: Tags,
 }
 
 impl StoredJob {
@@ -432,6 +437,7 @@ impl StoredJob {
             sample_rate: job.sample_rate,
             channels: job.channels,
             format: job.format.id().to_string(),
+            tags: job.tags.clone(),
         }
     }
 }
@@ -470,6 +476,7 @@ fn load(data_dir: &Path, codecs: &CodecFor) -> VecDeque<Job> {
                     sample_rate: stored.sample_rate,
                     channels: stored.channels,
                     format,
+                    tags: stored.tags,
                 }),
                 _ => {
                     log::warn!("Left out of the conversion queue: {}", wav.display());
@@ -919,6 +926,42 @@ mod tests {
         assert!(next.exists("kept.opus") && !next.exists(&name(&kept.wav)));
         assert!(next.exists("newer.wav"), "left as it is");
         let _ = std::fs::remove_dir_all(outside.parent().unwrap());
+    }
+
+    #[test]
+    fn queue_file_keeps_the_tags_and_reads_files_without_them() {
+        let dir = test_dir("tags");
+        let job = tone_wav(
+            &dir.join("mic_2026-11-28_14-05-09.wav"),
+            8_000,
+            2,
+            0.1,
+            0.0,
+            (440.0, 440.0),
+            OutputFormat::OpusSpeech,
+        );
+        let mut tagged = job.clone();
+        tagged.tags = Tags::new("Подкаст", "2026-11-28 14:05", Some("mic"));
+        let stored = serde_json::to_value(StoredQueue {
+            version: 1,
+            jobs: vec![StoredJob::new(&tagged, &dir)],
+        })
+        .unwrap();
+        assert_eq!(
+            stored["jobs"][0]["tags"],
+            serde_json::json!({"title": "mic 2026-11-28 14:05", "album": "Подкаст"})
+        );
+        std::fs::write(dir.join(QUEUE_FILE), stored.to_string()).unwrap();
+        let loaded = load(&dir, &codec_for);
+        assert_eq!(loaded.front(), Some(&tagged));
+
+        // The queue file of an older version has no tags.
+        let mut old = stored;
+        old["jobs"][0].as_object_mut().unwrap().remove("tags");
+        std::fs::write(dir.join(QUEUE_FILE), old.to_string()).unwrap();
+        let loaded = load(&dir, &codec_for);
+        assert_eq!(loaded.front().map(|job| &job.tags), Some(&Tags::default()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

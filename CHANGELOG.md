@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- In Settings, the theme is now chosen from a "Theme" list with Auto (Windows), Light and Dark, like the Language list, instead of three separate buttons. The list is one Tab stop, the screen reader reads its name, the chosen theme and the hint once, and the arrow keys change the theme at once. The choice is saved as before.
 - The Output Folder field of a profile now shows the full path of the folder, for example the `Recordings` folder inside `AudioCaptor-data`, instead of only `Recordings`. You can reach it with Tab and copy it with Ctrl+A and Ctrl+C. The profile keeps the folder as before, so the default folder stays next to the program when you move it.
 
 ### Fixed

@@ -155,6 +155,10 @@
     onsave({ confirmExitDuringRecording: checked });
   }
 
+  function handleThemeChange(e: Event) {
+    onthemechange((e.target as HTMLSelectElement).value as Theme);
+  }
+
   function handleLanguageChange(e: Event) {
     const lang = (e.target as HTMLSelectElement).value as "en" | "uk";
     setLanguage(lang);
@@ -201,19 +205,15 @@
 
       <!-- Theme -->
       <div class="field">
-        <span class="field-label">{m.settings_theme_label()}</span>
-        <div class="theme-seg" role="group" aria-label={m.settings_theme_label()}
-             aria-describedby="settings-theme-hint">
+        <label for="settings-theme" class="field-label">{m.settings_theme_label()}</label>
+        <!-- A closed list fires change on every arrow key, so the theme
+             follows the arrows at once, like the language list below. -->
+        <select id="settings-theme" value={theme} onchange={handleThemeChange}
+                aria-describedby="settings-theme-hint">
           {#each themeOptions as opt}
-            <button
-              type="button"
-              class="theme-btn"
-              class:active={theme === opt.value}
-              onclick={() => onthemechange(opt.value)}
-              aria-pressed={theme === opt.value}
-            >{opt.label()}</button>
+            <option value={opt.value}>{opt.label()}</option>
           {/each}
-        </div>
+        </select>
         <p id="settings-theme-hint" class="hint">{m.settings_theme_hint()}</p>
       </div>
 
@@ -321,19 +321,6 @@
   .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
   .field:last-of-type { margin-bottom: 0; }
   .field-label { font-weight: 700; font-size: 0.8rem; color: var(--text-secondary); }
-
-  /* Theme segmented control */
-  .theme-seg { display: flex; border-radius: 7px; overflow: hidden; border: 1px solid var(--border); }
-  .theme-btn {
-    flex: 1; padding: 6px 4px; text-align: center;
-    font-size: 0.8rem; font-weight: 600; cursor: pointer;
-    border: none; border-right: 1px solid var(--border);
-    background: var(--surface); color: var(--text-secondary);
-    transition: background 0.1s, color 0.1s;
-  }
-  .theme-btn:last-child { border-right: none; }
-  .theme-btn:hover:not(.active) { background: var(--surface-hover); }
-  .theme-btn.active { background: var(--accent); color: #ffffff; }
 
   .divider { height: 1px; background: var(--border); margin: 2px 0 14px; }
 

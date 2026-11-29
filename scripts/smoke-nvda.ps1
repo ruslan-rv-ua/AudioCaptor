@@ -42,8 +42,11 @@
                English one Ctrl+Q again, each read once in the hotkey field, saved, and held by
                the app in Windows; then Pause is captured back. The test switches the window's
                layout and switches it back, also when a step fails, and says so in the report.
-               NVDA reads the
-               theme hint once on entering the group, the restart hint as the description of
+               Shift+Tab
+               reaches the Theme list in one stop: NVDA reads its name, Dark and the theme hint
+               once; Up picks Light, then Auto, Down twice brings Dark back, each saved in
+               settings.json at once; Tab goes straight back to the hotkey field. NVDA reads the
+               restart hint as the description of
                the Language list and once more when the language changes (not when it goes
                back); Clear says the hotkey is cleared. In New Profile, Tab
                reaches the Format list, NVDA reads its name and value, and Down changes it. In
@@ -250,6 +253,8 @@ $UI = @{
     HotkeyRefused  = 'Could not set ContextMenu as the hotkey: it cannot be a global hotkey, or another program already uses it. The hotkey stays Pause'  # settings_hotkey_refused
     HotkeyCtrlQ    = 'Global Hotkey: Ctrl+Q'    # settings_hotkey_current_aria
     HotkeyCtrlShift1 = 'Global Hotkey: Ctrl+Shift+1'  # settings_hotkey_current_aria
+    Theme          = 'Theme'                    # settings_theme_label
+    ThemeAuto      = 'Auto (Windows)'           # settings_theme_auto
     ThemeDark      = 'Dark'                     # settings_theme_dark
     ThemeLight     = 'Light'                    # settings_theme_light
     ThemeHint      = 'Auto follows the Windows color setting'  # settings_theme_hint
@@ -775,6 +780,18 @@ function Move-InDialog([scriptblock]$Reached, [string]$What) {
         try { $null = Wait-Until 'focus to move' { $g = Get-Focus; $g -and (-not $prev -or $g.Key -ne $prev.Key) } 3 } catch { }
     }
     if (-not (& $Reached)) { throw "Tab did not reach $What in 15 presses" }
+}
+
+# Waits until settings.json has this theme: the app saves settings 0.5 s after a change.
+function Wait-SavedTheme([string]$Theme) {
+    $saved = $null
+    $deadline = (Get-Date).AddSeconds(3)
+    do {
+        try { $saved = ([IO.File]::ReadAllText($SettingsFile) | ConvertFrom-Json).theme } catch { }
+        if ($saved -eq $Theme) { break }
+        Start-Sleep -Milliseconds 100
+    } while ((Get-Date) -lt $deadline)
+    Add-Check "settings.json has the theme '$Theme'" ($saved -eq $Theme) "theme is '$saved'"
 }
 
 # Tab or Shift+Tab, whichever is shorter by $TabOrder, until the control with this name has focus.
@@ -1518,15 +1535,36 @@ function Invoke-DialogsScenario {
     }
     Invoke-HotkeyCapture 'Pause' 'Pause becomes the hotkey again, as the test found it' $UI.CurrentHotkey 0 0x13
 
-    Invoke-Step "Shift+Tab into the theme group: NVDA reads the theme hint once" {
+    # The theme is one list, like Language (backlog TASK-66): one Tab stop, and the arrows change
+    # the theme at once. The test copy starts with the dark theme and gets it back at the end.
+    Invoke-Step "Shift+Tab to the '$($UI.Theme)' list: NVDA reads its name, Dark and the theme hint once" {
         Send-Keys 'Shift+Tab'
-        $null = Wait-Until "focus on the '$($UI.ThemeDark)' button" { (Get-Focus).Name -eq $UI.ThemeDark } 3
-    } -Once $UI.ThemeHint -Expect $UI.ThemeDark
+        $null = Wait-Until "focus on the '$($UI.Theme)' list" { (Get-Focus).Id -eq 'settings-theme' } 3
+    } -Expect $UI.Theme, $UI.ThemeDark -Once $UI.ThemeHint
 
-    Invoke-Step "Shift+Tab inside the theme group: NVDA does not repeat the theme hint" {
-        Send-Keys 'Shift+Tab'
-        $null = Wait-Until "focus on the '$($UI.ThemeLight)' button" { (Get-Focus).Name -eq $UI.ThemeLight } 3
+    Invoke-Step 'Up in the theme list picks Light at once: NVDA reads it, settings.json has it' {
+        Send-Keys 'Up'
+        Wait-SavedTheme 'light'
     } -Expect $UI.ThemeLight -Forbid $UI.ThemeHint
+
+    Invoke-Step 'Up again picks Auto (Windows): NVDA reads it, settings.json has it' {
+        Send-Keys 'Up'
+        Wait-SavedTheme 'auto'
+    } -Expect $UI.ThemeAuto -Forbid $UI.ThemeHint
+
+    Invoke-Step 'Down twice goes back to Dark, the theme the test found: settings.json has it' {
+        Send-Keys 'Down'
+        Wait-SavedTheme 'light'
+        Send-Keys 'Down'
+        Wait-SavedTheme 'dark'
+        $f = Get-Focus
+        Add-Check "focus stays on the '$($UI.Theme)' list" ($f -and $f.Id -eq 'settings-theme') "focus on $(Format-Focus $f)"
+    } -Expect $UI.ThemeDark -Forbid $UI.ThemeHint
+
+    Invoke-Step "Tab from the theme list goes straight to the hotkey field" {
+        Send-Keys 'Tab'
+        $null = Wait-Until 'focus on the hotkey field' { (Get-Focus).Id -eq 'settings-hotkey-display' } 3
+    } -Expect $UI.CurrentHotkey -Forbid $UI.ThemeHint
 
     Invoke-Step "Tab to the '$($UI.Language)' list: NVDA reads the restart hint once, as its description" {
         Move-InDialog { (Get-Focus).Id -eq 'settings-language' } "the '$($UI.Language)' list"

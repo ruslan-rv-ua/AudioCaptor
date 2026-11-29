@@ -89,7 +89,13 @@
     color: var(--text-muted);
     margin: 2px 0 0;
   }
-  .btn-pause  { background: var(--btn-pause-bg); }
+  /* The edge is drawn inside, so the button keeps the size of the others; it
+     marks the yellow button off the white panel of the light theme. */
+  .btn-pause  {
+    background: var(--btn-pause-bg);
+    color: var(--btn-pause-text);
+    box-shadow: inset 0 0 0 1px var(--btn-pause-edge);
+  }
   .btn-pause:hover  { filter: brightness(1.1); }
   .btn-resume { background: var(--btn-resume-bg); }
   .btn-resume:hover { filter: brightness(1.1); }

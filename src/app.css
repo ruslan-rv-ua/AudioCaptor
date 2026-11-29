@@ -31,7 +31,11 @@ body {
   --sec-label:            #0078d4;
   --focus-ring:           #0078d4;
   --btn-start-bg:         #107c10;
-  --btn-pause-bg:         #9d5d00;
+  /* Pause is yellow with dark text, as in a traffic light: much lighter than
+     the red Stop next to it, so the two never blend (backlog TASK-68). */
+  --btn-pause-bg:         #fbbf24;
+  --btn-pause-text:       #111111;
+  --btn-pause-edge:       #a16207;
   --btn-stop-bg:          #c42b1c;
   --btn-resume-bg:        #0078d4;
   --status-rec-border:    #dc2626;
@@ -60,7 +64,9 @@ body {
   --sec-label:            #60a5fa;
   --focus-ring:           #60a5fa;
   --btn-start-bg:         #0f7b0f;
-  --btn-pause-bg:         #92400e;
+  --btn-pause-bg:         #fbbf24;
+  --btn-pause-text:       #111111;
+  --btn-pause-edge:       transparent;
   --btn-stop-bg:          #991b1b;
   --btn-resume-bg:        #1d4ed8;
   --status-rec-border:    #f87171;

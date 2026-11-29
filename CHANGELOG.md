@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Alt+S, Alt+P, Alt+R, Alt+T and Alt+I now work under any keyboard layout. They take the key you press, not the letter it types. Before, under the Ukrainian layout they did nothing: the recording did not start, pause, resume or stop, and Alt+I said nothing.
+- The Pause button no longer blends with the red Stop button next to it. It is now yellow with black text, in the light and the dark theme, so the two differ in brightness, also for people who find red and green hard to tell apart.
 
 ## [0.4.2] — 2026-11-28
 
